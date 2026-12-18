@@ -156,6 +156,20 @@ Changes here carry back to the source by text match (see below).
 3. Rebuild and diff against the current `index.html`. Identical means the
    carry-back is complete.
 
+### Changes made here so far
+
+| Change | Touches (bundle part → probable file) | Zone |
+|---|---|---|
+| Score: new weights (20/25/25/10/10/10), "pressing" replaces "blocks", plus `risk` and `waiting` | Tunables `CFG.score`; priority score → `score.js`; Priorities card → `priorities.js`; pop-up wording; Help → `help.js` | safe |
+| Built-in task field `risk` (low, medium, high) | journal `FIELDS.task`; `EDITS` → `edits.js`; drawer; table → `table.js`; import check `TASK_RULES` | additive: the import check only tests the fields it knows, so an older build opens files that have it |
+| Settings: "Use as Importance / Risk" for choice fields | project settings (Fields) | safe |
+| Demo: Priority and Risk custom fields become Importance and Risk | State → `DEMO` | safe |
+
+Until these changes reach the PC source, run the same version on every
+device (the Pages address works on a PC too). An older build keeps a task's
+`risk` when it opens a project, but it won't track Risk edits in its history
+or carry them across a merge.
+
 Splitting the bundle into guessed files now would make this harder, not
 easier. Where a guessed boundary is wrong, git treats the real files as
 unrelated and every change becomes a manual port. Hunks replay against the
