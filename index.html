@@ -7734,6 +7734,11 @@ let folds = (() => { try { return {...FOLD_DEFAULT, ...JSON.parse(localStorage.g
 const isOpen = key => folds[key] ?? true;
 const setFold = (key, open) => { folds[key] = open;
   try { localStorage.setItem("pm.folds", JSON.stringify(folds)); } catch { /* storage blocked */ } };
+// comments still being written, by task: this device's, never the project's
+const cDrafts = (() => { try { const v = JSON.parse(localStorage.getItem("pm.cdraft") || "{}");
+                               return v && typeof v === "object" && !Array.isArray(v) ? v : {}; }
+                         catch { return {}; } })();
+const keepDrafts = () => { try { localStorage.setItem("pm.cdraft", JSON.stringify(cDrafts)); } catch { /* storage blocked */ } };
 /* What one journalled change did, in words, as HTML with every value
    escaped: a task's panel lists these for the task, and History
    (history.js) for the whole project. "" for bookkeeping. */
@@ -8122,8 +8127,17 @@ function drawer(){
     commit(`${f.label} on ${t.key}`, () => setCustom(t, f, v));
     render(); drawer();
   });
+  // A comment being written is a draft, not a change, so it is not in the
+  // project: it is kept on this device until it is posted, so neither a
+  // re-drawn drawer nor an app Android closed in the background loses it.
+  const cb = el("cbox");
+  if (cb){
+    cb.value = cDrafts[sel] || "";
+    cb.oninput = () => { if (cb.value.trim()) cDrafts[sel] = cb.value; else delete cDrafts[sel]; keepDrafts(); };
+  }
   el("cadd").onclick = () => {
     const body = el("cbox").value.trim(); if (!body) return;
+    delete cDrafts[sel]; keepDrafts();
     // Through commit() like every other write, so it is in the history and
     // Ctrl+Z takes it back. Dated by the LOCAL calendar: iso(new Date()) is
     // the UTC date, which stamps an evening comment in the Americas with
@@ -10165,18 +10179,35 @@ const unsaved = () => saveTimer !== null || writing > 0;
 function save(){
   if (lockMsg) return;              // a newer project is stored here; see load() and lostRace()
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    saveTimer = null; writing++;
-    writeState().then(ok => { if (ok) markSaved(new Date()); else lostRace(); }, e => {
-      if (saveWarned) return;
-      saveWarned = true;
-      storeMsg = "Changes are NOT being saved — this browser is blocking storage for "
-               + "this page (a private window, or site data turned off). Use Export to "
-               + "keep your work. (" + e.message + ")";
-      bar(lockMsg || storeMsg);
-    }).finally(() => { writing--; });
-  }, CFG.ui.saveDebounceMs);
+  saveTimer = setTimeout(saveNow, CFG.ui.saveDebounceMs);
 }
+function saveNow(){
+  clearTimeout(saveTimer); saveTimer = null;
+  if (lockMsg) return;
+  writing++;
+  writeState().then(ok => { if (ok) markSaved(new Date()); else lostRace(); }, e => {
+    if (saveWarned) return;
+    saveWarned = true;
+    storeMsg = "Changes are NOT being saved — this browser is blocking storage for "
+             + "this page (a private window, or site data turned off). Use Export to "
+             + "keep your work. (" + e.message + ")";
+    bar(lockMsg || storeMsg);
+  }).finally(() => { writing--; });
+}
+
+/* Leaving the app: switching to another app, locking the tablet, another
+   tab. A field still being typed in has not changed anything yet -- it
+   lands when it loses focus -- and Android may close an app in the
+   background without another word, so that blur may never come. So what
+   is on screen is saved NOW: the half-typed field first (flushEdits), then
+   the write, without waiting out the debounce. */
+function leaving(){
+  if (lockMsg) return;
+  flushEdits();
+  if (saveTimer !== null) saveNow();
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") leaving(); });
+addEventListener("pagehide", leaving);
 
 /* Take up a saved record as this window's project. */
 function adopt(rec){

@@ -164,6 +164,7 @@ Changes here carry back to the source by text match (see below).
 | Built-in task field `risk` (low, medium, high) | journal `FIELDS.task`; `EDITS` → `edits.js`; drawer; table → `table.js`; import check `TASK_RULES` | additive: the import check only tests the fields it knows, so an older build opens files that have it |
 | Settings: "Use as Importance / Risk" for choice fields | project settings (Fields) | safe |
 | Demo: Priority and Risk custom fields become Importance and Risk | State → `DEMO` | safe |
+| Save on leaving the app: a half-typed field is committed and the pending save written at once when the app is hidden (`leaving`, `saveNow`); a comment being written is kept on the device until posted (`cDrafts`, localStorage `pm.cdraft`) | persistence; drawer | safe: same storage format |
 
 Until these changes reach the PC source, run the same version on every
 device (the Pages address works on a PC too). An older build keeps a task's
