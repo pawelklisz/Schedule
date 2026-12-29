@@ -1242,6 +1242,7 @@ dialog h2+.hint{margin-top:-6px}
         <hr>
         <label class="tog" title="Once a week, if anything has changed, a backup of the project goes to Downloads"><input type="checkbox" id="bkOn" checked> Weekly backup file</label>
         <p class="hint" id="bkInfo"></p>
+        <p class="hint" id="keepInfo" hidden></p>
         <button id="bkDir" hidden title="Weekly backups go to a folder you choose. Choose your Google Drive folder and they leave this device too">Back up to a folder&#8230;</button>
         <button id="bkDirOff" hidden>Back up to Downloads instead</button>
       </div>
@@ -8796,6 +8797,8 @@ const HELP = [
   {id: "data", title: "Where your data lives", views: [], html: `
     <ul><li>The project is kept <b>in this browser, on this device</b>. Nothing leaves it unless you export it, and the
       tablet and the desktop each keep their own copy.</li>
+    <li>The <b>File</b> menu says whether this browser has agreed not to clear the project when space runs short.
+      Installing the app usually gets that agreement.</li>
     <li>Clearing the browser's site data, or resetting the device, <b>deletes it</b>. So: a <b>weekly backup</b> file
       goes to Downloads (File menu), or to a folder you pick, such as your Google Drive folder, on a desktop.</li>
     <li>To move work between devices: <b>File → Export project</b> on one, <b>File → Import project</b> on the other,
@@ -9651,6 +9654,24 @@ function paintBackup(){
   el("bkDir").hidden = !("showDirectoryPicker" in window);
   el("bkDir").textContent = backupDir ? "Back up to another folder…" : "Back up to a folder…";
   el("bkDirOff").hidden = !backupDir;
+}
+/* A browser may clear a site's storage by itself when the device runs short
+   of space, unless the site has asked it not to and it agreed. Asked for
+   once a visit, when a change is saved: there is work to keep then, and
+   Firefox, which puts the question to the person, has a reason to. Chrome
+   decides by itself and may say no; it is asked again next time. This is
+   about the browser clearing it, nothing else: a person clearing the site's
+   data, or a lost tablet, still takes it, so the backups matter as before. */
+let storageKept = null, keepAsked = false;               // null: not known, or this browser can't say
+async function keepStorage(ask){
+  try {
+    if (!navigator.storage?.persisted) return;
+    storageKept = await navigator.storage.persisted();
+    if (!storageKept && ask && !keepAsked){ keepAsked = true; storageKept = await navigator.storage.persist(); }
+  } catch { /* not here -- a file:// page, say */ }
+  el("keepInfo").hidden = storageKept === null;
+  el("keepInfo").textContent = storageKept ? "Protected: this browser won't clear the project to free up space."
+    : "Not protected: this browser may clear the project if the device runs short of space. Installing the app usually settles it.";
 }
 async function idbKey(key, value){          // read a key of the project store, or with a value, write it (null deletes)
   const db = await idb();
@@ -10626,7 +10647,7 @@ function saveNow(){
   clearTimeout(saveTimer); saveTimer = null;
   if (lockMsg) return;
   writing++;
-  writeState().then(ok => { if (ok) markSaved(new Date()); else lostRace(); }, e => {
+  writeState().then(ok => { if (ok){ markSaved(new Date()); if (LOG.length) keepStorage(true); } else lostRace(); }, e => {
     if (saveWarned) return;
     saveWarned = true;
     storeMsg = "Changes are NOT being saved — this browser is blocking storage for "
@@ -10824,6 +10845,7 @@ const loaded = load();
 // the backup folder chosen on this device, if any (after load: idb() needs the
 // constants declared under Local persistence, which is below the backup code)
 loaded.then(() => idbKey(DIR_KEY)).then(h => { backupDir = h; paintBackup(); }, () => { /* storage blocked */ });
+loaded.then(() => keepStorage(false));
 // opened by tapping a reminder's notification (sw.js), with the app closed
 loaded.then(() => {
   const id = /^#task=(.+)$/.exec(location.hash)?.[1]; if (!id) return;
