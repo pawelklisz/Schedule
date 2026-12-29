@@ -6305,7 +6305,8 @@ el("brOk").onclick = () => {
  * dates, or finished, has no reminder due.
  *
  * While the app is open a reminder comes once: a card in the corner with
- * Done and Snooze, and a system notification where the browser allows one.
+ * Done and Snooze, and a system notification where the browser allows one
+ * (systemNotice; Android shows only those that come from the service worker).
  * Never again for that time, unless snoozed. Which have been shown is this
  * device's own record (localStorage), never journalled -- each device
  * reminds for itself. Opened after some went by, the app says so in one
@@ -6368,18 +6369,37 @@ function showReminder(t, m){
     <div class="rmb"><button type="button" data-act="done">✓ Done</button><button type="button" data-act="snooze">Snooze ${CFG.remind.snoozeMin} min</button>
     <button type="button" data-act="x" aria-label="Dismiss">✕</button></div>`;
   box.appendChild(c); box.hidden = false;
+  systemNotice(t, m);
+}
+/* Chrome on Android refuses `new Notification()` -- it throws -- and shows
+   only what the service worker's registration puts up, so that goes first;
+   sw.js brings the app back to the task when it is tapped. A copy opened as
+   a file has no service worker and uses the constructor. */
+const swReg = async () => { try { return await navigator.serviceWorker?.getRegistration() ?? null; } catch { return null; } };
+async function systemNotice(t, m){
   try {
-    if ("Notification" in window && Notification.permission === "granted"){
-      const n = new Notification(`${num(t)} ${t.title}`, {body: `Reminder, ${fmtClock(m)}`, tag: t.id});
-      n.onclick = () => { window.focus(); sel = t.id; render(); drawer(); n.close(); };
-    }
+    if (!("Notification" in window) || Notification.permission !== "granted") return;
+    const title = `${num(t)} ${t.title}`, opts = {body: `Reminder, ${fmtClock(m)}`, tag: t.id, icon: "./icon-192.png", data: {task: t.id}};
+    const reg = await swReg();
+    // renotify: a snoozed one is heard again, not swapped in silently
+    if (reg?.active) return await reg.showNotification(title, {...opts, renotify: true});
+    const n = new Notification(title, opts);
+    n.onclick = () => { window.focus(); openFromNotice(t.id); n.close(); };
   } catch { /* the card is enough */ }
 }
+// dealt with on the card: its notification goes too
+async function clearNotice(id){
+  try { for (const n of await (await swReg())?.getNotifications({tag: id}) ?? []) n.close(); } catch { /* none to clear */ }
+}
+function openFromNotice(id){ if (taskOf(id)){ sel = id; render(); drawer(); } }
+navigator.serviceWorker?.addEventListener("message", e => { if (e.data?.openTask) openFromNotice(e.data.openTask); });
 el("remind").addEventListener("click", e => {
   const c = e.target.closest(".rmc"), act = e.target.closest("button[data-act]")?.dataset.act;
   if (!c) return;
   const t = taskOf(c.dataset.id);
   c.remove(); el("remind").hidden = !el("remind").children.length;
+  clearNotice(c.dataset.id);
+  askToNotify();         // a reminder set on another device never asked on this one
   if (!t) return;
   if (act === "done"){
     const d = firstDone(); if (!d) return note("No column is ticked Done in Settings → Columns.", {warn:true});
@@ -8767,8 +8787,9 @@ const HELP = [
   {id: "repeat", title: "Repeats, reminders and pop-ups", views: [], html: `
     <ul><li>A task can <b>repeat</b> (every week on Tue and Fri, say): done, it comes straight back for next time, the
       same task.</li>
-    <li><b>Remind me</b> sets a time on its day. While the app is open it reminds once; <b>File → Export to
-      calendar</b> hands reminders to your phone's calendar for when it is closed.</li>
+    <li><b>Remind me</b> sets a time on its day. While the app is running it reminds once, with a notification if you
+      allowed them; tap it to open the task. A phone or tablet stops an app soon after you leave it, so for reminders
+      you can count on, <b>File → Export to calendar</b> hands them to your phone's calendar.</li>
     <li><b>⚡ Pop-up</b> logs unplanned work and says first what doing it now would push out.</li>
     <li>The <b>Health check</b> in the status bar lists what is wrong: missed deadlines, late work, work that won't
       fit, sprint tasks without points.</li></ul>`},
@@ -10803,6 +10824,12 @@ const loaded = load();
 // the backup folder chosen on this device, if any (after load: idb() needs the
 // constants declared under Local persistence, which is below the backup code)
 loaded.then(() => idbKey(DIR_KEY)).then(h => { backupDir = h; paintBackup(); }, () => { /* storage blocked */ });
+// opened by tapping a reminder's notification (sw.js), with the app closed
+loaded.then(() => {
+  const id = /^#task=(.+)$/.exec(location.hash)?.[1]; if (!id) return;
+  history.replaceState(null, "", location.pathname + location.search);
+  openFromNotice(decodeURIComponent(id));
+});
 // another window may have saved while this one was out of sight
 addEventListener("focus", catchUp);
 document.addEventListener("visibilitychange", catchUp);

@@ -36,6 +36,22 @@ self.addEventListener("activate", e => {
   );
 });
 
+/* A reminder's notification was tapped: bring the app to the front on its
+   task, or open it there. Only this app's own windows -- other sites on the
+   same host (GitHub Pages puts every project on one) are listed too. The
+   task goes in the #, which is not part of the request, so the cached page
+   still answers with no network. */
+self.addEventListener("notificationclick", e => {
+  e.notification.close();
+  const id = e.notification.data?.task;
+  e.waitUntil(self.clients.matchAll({type: "window", includeUncontrolled: true}).then(ws => {
+    const w = ws.find(w => w.url.startsWith(self.registration.scope));
+    if (!w) return self.clients.openWindow(self.registration.scope + (id ? "#task=" + encodeURIComponent(id) : ""));
+    if (id) w.postMessage({openTask: id});
+    return w.focus();
+  }));
+});
+
 self.addEventListener("fetch", e => {
   if (e.request.method !== "GET") return;
 
