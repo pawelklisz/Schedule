@@ -9,6 +9,8 @@ else is:
     sw.js                  makes it open with no network
     icon-192.png           home-screen icons
     icon-512.png
+    shortcut-add.png       icons for the menu you get by holding the app's
+    shortcut-today.png     icon down
     HOW-TO-INSTALL.txt     this file
 
 Don't edit them by hand. On the PC, "python make_single.py" rebuilds this

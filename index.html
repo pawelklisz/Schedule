@@ -129,6 +129,14 @@ header{display:flex;flex-direction:column;background:var(--paper);border-bottom:
 .hllist .hlrow{display:block;width:100%;text-align:left;border:0;background:none;padding:5px 6px;border-radius:var(--r-sm);cursor:pointer;color:var(--ink)}
 .hllist .hlrow:hover{background:var(--panel)}
 .hllist .key{color:var(--key)}
+#dadd form{width:calc(var(--fs)*38);max-width:100%}
+#dadd .qadd{padding:0}
+#dadd .qin{padding:11px 12px}
+#dadd .qx{display:none}                                     /* the dialog has its own Close */
+#adList{list-style:none;margin:10px 0 4px;padding:0;max-height:34vh;overflow:auto}
+#adList li{padding:7px 2px;border-top:1px solid var(--rule-soft)}
+#adList .key{color:var(--key)}
+#adList span:last-child{color:var(--muted)}
 #dhealth form,#dbring form{width:calc(var(--fs)*44);max-width:100%}
 .hlbring{display:block;width:100%;margin:0 0 4px;padding:9px 12px;text-align:left}
 .brrow{display:flex;align-items:flex-start;gap:4px 10px;flex-wrap:wrap;padding:7px 6px;border-top:1px solid var(--rule-soft)}
@@ -1555,6 +1563,15 @@ dialog h2+.hint{margin-top:-6px}
     <p class="hint">What is wrong with the plan as it stands. Click a line to go to it.</p>
     <div id="hlList" class="hllist"></div>
     <div class="rowend"><span class="spacer"></span><button value="close" class="primary">Close</button></div>
+  </form>
+</dialog>
+
+<dialog id="dadd">
+  <form method="dialog">
+    <h2>Add tasks</h2>
+    <div id="adBox"></div>
+    <ul id="adList"></ul>
+    <div class="rowend"><button type="button" id="adUndo" hidden>Undo the last</button><span class="spacer"></span><button value="close" class="primary">Close</button></div>
   </form>
 </dialog>
 
@@ -5064,7 +5081,8 @@ function quickParent(peers){
 /* opts: {status, sprint, peers, where} -- the column it lands in, its
    sprint, the tasks it lands beside, and a name for the journal entry.
    Several lines are several tasks, in one entry. What a line says about a
-   task (readLine) goes over what the column or the filter gave it. */
+   task (readLine) goes over what the column or the filter gave it.
+   dialog: {added(ids), close()} when the box is in Add tasks, not a column. */
 function quickAdd(text, opts){
   const status = opts.status || S.statuses[0];
   const who = filt.who && filt.who !== NOBODY ? filt.who : null;
@@ -5090,11 +5108,12 @@ function quickAdd(text, opts){
   if (f && made.some(([t]) => !f.self.has(t.id))) note(`Added ${what}; the filter hides ${them}.`, {undo:true});
   else if (made.some(([t]) => !seen.has(t.id))) note(`Added ${what}; Settings → Hide levels keeps ${them} out of view here.`, {undo:true});
   else if (n > 1) note(`Added ${what}.`, {undo:true});
+  opts.dialog?.added(made.map(([t]) => t.id));
 }
 
 function quickBox(slot, opts){
   const box = document.createElement("div"); box.className = "qadd";
-  const close = () => { quickSlot = null; quickText = ""; render(); };
+  const close = opts.dialog?.close ?? (() => { quickSlot = null; quickText = ""; render(); });
   if (quickSlot !== slot){
     box.innerHTML = `<button type="button" class="qbtn">+ Add task</button>`;
     box.firstChild.onclick = () => { quickSlot = slot; quickText = ""; quickFocus = true; render(); };
@@ -5130,12 +5149,46 @@ function quickBox(slot, opts){
   // Clicked away with nothing typed: fold it back up. Not when a re-render
   // took it out of the page (after Enter), nor when focus went to its buttons.
   inp.addEventListener("blur", () => setTimeout(() => {
-    if (inp.isConnected && !inp.value.trim() && !box.contains(document.activeElement)) close();
+    if (!opts.dialog && inp.isConnected && !inp.value.trim() && !box.contains(document.activeElement)) close();
   }, 0));
   box.querySelector(".qok").onclick = go;
   box.querySelector(".qx").onclick = close;
   return box;
 }
+
+/* ---- Add tasks: the same box on its own, over any view ----
+   What the app icon's Add task opens (fromAddress): the board's first
+   column as if its "+ Add task" had been pressed, without first going to
+   the board and to the foot of that column. Stays open for the next one,
+   and lists what it has added, since a dialog covers the view behind it. */
+const ADD_SLOT = "add";
+let addedIds = [];                      // a list of ids per time Add was pressed, the newest first
+function openAdd(){
+  if (lockMsg || el("dadd").open) return;      // locked: nothing would be saved, and the red bar says why
+  addedIds = [];
+  paintAdd();                           // with whatever was half typed in a column's box
+  el("dadd").showModal();
+  el("adBox").querySelector(".qin").focus();
+}
+function paintAdd(){
+  const status = S.statuses[0];
+  quickSlot = ADD_SLOT;
+  el("adBox").replaceChildren(quickBox(ADD_SLOT, {status, peers: boardTasks().filter(t => t.status === status), dialog: {
+    added: ids => { addedIds.unshift(ids); quickFocus = false; paintAdd(); el("adBox").querySelector(".qin").focus(); },
+    close: () => el("dadd").close()}}));
+  el("adList").innerHTML = addedIds.flat().map(taskOf).filter(Boolean).map(t => {
+    const lacks = [!peopleOf(t).length && "a person", t.points == null && "points"].filter(Boolean);
+    const has = [whoShort(t), t.points != null && `${fmtPts(t.points)} pts`, t.due_date && `due ${fmtDate(t.due_date)}`].filter(Boolean);
+    return `<li>✓ <span class="key">${esc(num(t))}</span> ${esc(t.title)} <span>${esc([...has, lacks.length && `no ${lacks.join(" or ").replace("a person", "person")} yet`].filter(Boolean).join(" · "))}</span></li>`;
+  }).join("");
+  el("adUndo").hidden = !addedIds.length;
+}
+// nothing else can change the project while the dialog is up, so the last entry is the last Add
+el("adUndo").onclick = () => { step(true); addedIds.shift(); paintAdd(); el("adBox").querySelector(".qin").focus(); };
+el("dadd").addEventListener("close", () => {
+  el("adBox").replaceChildren();
+  if (quickSlot === ADD_SLOT){ quickSlot = null; quickText = ""; render(); }        // a column's own box it took over folds up too
+});
 
 const shortDay = d => d.toLocaleDateString([], {weekday:"short", timeZone:"UTC"});
 const CLIP = '<svg width="10" height="10" viewBox="0 0 16 16" aria-hidden="true"><path d="M11 4.5 5.8 9.7a1.6 1.6 0 0 0 2.3 2.3l5.5-5.5a3 3 0 0 0-4.2-4.2L3.7 7.9a4.4 4.4 0 0 0 6.2 6.2L14 10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
@@ -8723,6 +8776,8 @@ const HELP = [
     <ul><li><b>+ Task</b> adds a task; click any task to open its panel on the right, where everything about it is changed.</li>
     <li>Every change is saved as you make it, on this device. <b>Undo</b> and <b>Redo</b> (or <kbd>Ctrl</kbd>+<kbd>Z</kbd>)
       step back and forward, and the clock beside them opens <b>History</b>: every change ever made.</li>
+    <li>Installed as an app, <b>press and hold its icon</b> (right-click it on a computer) to go straight to <b>Add
+      task</b> or <b>Today</b>.</li>
     <li>The status bar at the foot adds up what is on screen, and on the right says whether anything is wrong
       (the <b>Health check</b>) and when this device last saved.</li></ul>`},
   {id: "tasks", title: "Tasks and groups", views: [], html: `
@@ -10877,12 +10932,22 @@ const loaded = load();
 // constants declared under Local persistence, which is below the backup code)
 loaded.then(() => idbKey(DIR_KEY)).then(h => { backupDir = h; paintBackup(); }, () => { /* storage blocked */ });
 loaded.then(() => keepStorage(false));
-// opened by tapping a reminder's notification (sw.js), with the app closed
-loaded.then(() => {
-  const id = /^#task=(.+)$/.exec(location.hash)?.[1]; if (!id) return;
+/* What the address asks for after its #: add and today, from the app icon's
+   menu (manifest.webmanifest), and a task, from a reminder's notification
+   (sw.js). After the # because the rest of the address is then the cached
+   page's own, which opens with no network. An app already open is not
+   loaded again: only the # changes. Taken off once done, so that asking for
+   the same thing again is a change again. */
+function fromAddress(){
+  const ask = location.hash.slice(1); if (!/^(add|today|task=.+)$/.test(ask)) return;
   history.replaceState(null, "", location.pathname + location.search);
-  openFromNotice(decodeURIComponent(id));
-});
+  if (ask === "add") return openAdd();
+  closePresent();
+  if (ask === "today"){ prioDay = null; return setView("prio"); }
+  openFromNotice(decodeURIComponent(ask.slice(5)));
+}
+loaded.then(fromAddress);
+addEventListener("hashchange", () => loaded.then(fromAddress));
 // another window may have saved while this one was out of sight
 addEventListener("focus", catchUp);
 document.addEventListener("visibilitychange", catchUp);

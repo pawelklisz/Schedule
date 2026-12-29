@@ -171,6 +171,7 @@ Changes here carry back to the source by text match (see below).
 | Quick add reads `@name 2p fri !high` at the end of a line (`readLine`) and takes a pasted list; a card's due chip shows the task's own due date | quick add; board card | safe |
 | Priorities: tasks on nobody's day (`notPlanned`, `#priotri`) | `priorities.js`; view markup; `CFG.show` | safe |
 | Priorities: ▶ Start on tasks not started, in place of +25% (`firstStarted`, `unmet`); every control 48 px by touch; a quick second tap can't reach another button (`lastAct`, `CFG.ui.twiceMs`). `warnStarted()` takes extra text and says whether it spoke | `priorities.js`; board (`warnStarted`); Priorities styles; Help | safe |
+| App icon menu: Add task and Today (`shortcuts` in the manifest; `fromAddress` reads `#add`, `#today`, `#task=<id>`), and the Add tasks dialog (`openAdd`, `dadd`), which is quick add's own box with `opts.dialog` | quick add; startup; dialog markup; Help; **`manifest.webmanifest`, `HOW-TO-INSTALL.txt` and two new files, `shortcut-add.png` and `shortcut-today.png`, which `make_single.py` has to copy into `Android/`** | safe |
 | Reminder notifications go through the service worker (`systemNotice`; `notificationclick` in `sw.js`; `#task=<id>` opens a task) | `reminders.js`; startup; **`sw.js`** | safe, but `sw.js` changes too |
 | Asks the browser to keep the project (`keepStorage`), and says so in the File menu | persistence; File menu markup | safe |
 

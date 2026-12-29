@@ -20,5 +20,18 @@
       "type": "image/png",
       "purpose": "any maskable"
     }
+  ],
+  "shortcuts": [
+    {
+      "name": "Add task",
+      "url": "./#add",
+      "icons": [{"src": "./shortcut-add.png", "sizes": "192x192", "type": "image/png"}]
+    },
+    {
+      "name": "Today's priorities",
+      "short_name": "Today",
+      "url": "./#today",
+      "icons": [{"src": "./shortcut-today.png", "sizes": "192x192", "type": "image/png"}]
+    }
   ]
 }
