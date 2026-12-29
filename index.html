@@ -2969,7 +2969,7 @@ const projSnap = () => {
 let flushing = false;
 function flushEdits(){
   const a = document.activeElement;
-  if (flushing || !a) return;
+  if (flushing || settling || !a) return;      // settling: that field's change is what is being journalled
   // A table cell (table.js) the same, but only with something typed into it:
   // one merely holding the cursor keeps it, as the cursor moves along a row.
   const typed = a.tagName === "INPUT" && a.classList.contains("ted") && a.value !== a.defaultValue;
@@ -3627,6 +3627,8 @@ let view = (() => { try { const v = localStorage.getItem("pm.view"); return VIEW
 /* Everything already calls render(); it now dispatches to whichever
    projection is on screen, so no call site needs to know about the board. */
 function render(){
+  if (settling){ settling.render = true; if (S.tasks.length) recompute(); return; }   // see redrawSoon()
+  rendered++;
   syncWho(); paintBaseInfo();
   el("wrap").hidden = view !== "gantt";
   el("boardwrap").hidden = view !== "board";
@@ -7797,10 +7799,70 @@ function describeChange(c){
   return `link ${keyOfId(c.row.pred)} → ${keyOfId(c.row.succ)} ${verb}`;
 }
 
+/* Leaving a panel field with a change in it used to redraw the panel there
+   and then: in the middle of the Tab, click or tap that left it. Where that
+   was going -- the next field, a button, ✕ -- was gone by the time it
+   arrived, so every press after an edit had to be made twice. Now the change
+   is journalled at once, as ever, and the redraw waits until the press is
+   over. A render() or drawer() a field's own handler asks for is held by
+   `settling` (the dates are still worked out straight away, for whoever
+   reads them next), then done by redrawSoon() unless something else has
+   redrawn meanwhile. */
+let settling = null, rendered = 0, drawn = 0, pressing = false, afterPress = null, byKey = false;
+el("drawer").addEventListener("change", () => { settling = {}; }, true);      // before the field's own handler
+el("drawer").addEventListener("change", () => {                               // and after it
+  const s = settling; settling = null;
+  if (s?.render || s?.drawer) redrawSoon();
+});
+addEventListener("keydown", () => { byKey = true; }, true);
+addEventListener("pointerdown", () => { pressing = true; byKey = false; }, true);
+for (const ev of ["pointerup", "pointercancel"]) addEventListener(ev, () => {
+  pressing = false;
+  const f = afterPress; afterPress = null;
+  if (f) setTimeout(f, 0);                        // after the click that follows it
+}, true);
+function redrawSoon(){
+  const r = rendered, n = drawn;
+  const go = () => {
+    if (rendered === r) render();
+    if (drawn !== n) return;
+    // A list or a date picker just opened by that press would close if its
+    // field were replaced: the panel waits until the person is done with it.
+    const a = document.activeElement;
+    if (!byKey && el("drawer").contains(a) && a.matches("select,input[type=date],input[type=time]"))
+      return a.addEventListener("blur", () => setTimeout(() => { if (drawn === n) drawer(); }, 0), {once:true});
+    drawer();
+  };
+  if (pressing) afterPress = go; else setTimeout(go, 0);
+}
+/* The panel field in use, so a redraw can put the cursor back in it -- or,
+   if the change took that field away, in the one after it. */
+function heldIn(d){
+  const a = document.activeElement;
+  if (!a || a === d || !d.contains(a)) return null;
+  const name = n => {
+    const da = [...n.attributes].find(x => x.name.startsWith("data-"));
+    return n.id ? `#${CSS.escape(n.id)}` : da ? `${n.tagName}[${da.name}="${CSS.escape(da.value)}"]`
+      : n.tagName === "SUMMARY" ? `[data-sec="${CSS.escape(n.parentNode.dataset.sec ?? "")}"]>summary` : null;
+  };
+  const all = [...d.querySelectorAll("input,select,textarea,button,summary")], i = all.indexOf(a);
+  return i < 0 ? null : {at: all.slice(i).map(name), from: a.selectionStart ?? null, to: a.selectionEnd ?? null};
+}
+function putBack(d, held){
+  if (!held) return;
+  const i = held.at.findIndex(s => s && d.querySelector(s + ":not(:disabled)")); if (i < 0) return;
+  const n = d.querySelector(held.at[i]);
+  n.focus({preventScroll:true});
+  if (n.matches("input[type=number]")) n.select();            // a number field can't say where its cursor was
+  else if (i === 0 && held.from !== null) n.setSelectionRange(held.from, held.to);
+}
+
 function drawer(){
+  if (settling){ settling.drawer = true; return; }
+  const d = el("drawer"), held = d.dataset.task === sel ? heldIn(d) : null;
   flushEdits();          // never tear a field out of the page mid-edit
-  const d = el("drawer");
-  if (sel == null){ d.hidden = true; return; }
+  drawn++;
+  if (sel == null){ d.hidden = true; d.dataset.task = ""; return; }
   const t = taskOf(sel), b = bars.get(sel), isSum = kidsOf(sel).length > 0;
   d.hidden = false;
   const cs = S.comments.filter(c => c.task_id === sel);
@@ -8146,6 +8208,8 @@ function drawer(){
     commit(`Comment on ${t.key}`, () => S.comments.push(c));
     render(); drawer();
   };
+  d.dataset.task = sel;
+  putBack(d, held);
 }
 
 
