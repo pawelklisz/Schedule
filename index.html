@@ -654,7 +654,7 @@ table.cfg input[type=color]{width:34px;height:24px;padding:1px 2px;cursor:pointe
 .trr .trp{display:flex;align-items:center;gap:4px;color:var(--muted)}
 .trr .trp button{min-width:30px;padding:4px 7px;border:1px solid var(--rule);background:var(--paper);border-radius:var(--r-sm);color:var(--ink);cursor:pointer}
 .trr .trp button:hover{background:var(--panel)}
-@media (pointer:coarse){ #priotri>summary{padding:12px} .trr select,.trr .trp button{min-height:40px} .trr .trp button{min-width:42px} }
+@media (pointer:coarse){ #priotri>summary{padding:14px 12px} }
 .prc{flex:1 1 0;min-width:calc(var(--fs)*19);max-width:calc(var(--fs)*30);background:var(--panel);
   border:1px solid var(--rule);border-radius:var(--r-lg);padding:10px}
 .prh{display:flex;align-items:center;gap:8px}
@@ -674,10 +674,16 @@ table.cfg input[type=color]{width:34px;height:24px;padding:1px 2px;cursor:pointe
 .prt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .prt .key{color:var(--key);margin-right:2px}
 .prm{display:flex;flex-wrap:wrap;gap:4px 10px;color:var(--muted);font-size:calc(var(--fs)*.88);margin-top:2px}
-.prp{display:flex;align-items:center;gap:6px;margin-top:6px;font-size:calc(var(--fs)*.88);color:var(--muted)}
+.prp{display:flex;align-items:center;flex-wrap:wrap;gap:8px 10px;margin-top:7px;font-size:calc(var(--fs)*.88);color:var(--muted)}
 .prp .lb{flex:1;margin:0}
-.prp button{border:1px solid var(--rule);background:var(--paper);border-radius:var(--r-sm);padding:1px 7px;cursor:pointer;color:var(--ink)}
+.prp .prg{display:flex;align-items:center;gap:6px;flex:3 1 calc(var(--fs)*5)}
+.prp .prq{display:flex;gap:8px;flex:1 0 auto}
+.prp button{flex:1;min-height:32px;border:1px solid var(--rule);background:var(--paper);border-radius:var(--r-md);padding:3px 12px;
+  cursor:pointer;color:var(--ink);font-size:var(--fs);white-space:nowrap}
 .prp button:hover{background:var(--panel)}
+.prp button[data-act=start]{border-color:var(--accent);color:var(--accent-ink)}
+/* by touch everything on Priorities is a fingertip high and wide: Android's 48px */
+@media (pointer:coarse){ #priowrap button,#priowrap select{min-height:48px;min-width:48px} }
 .prsc{flex:none;font-weight:var(--fwb);font-size:calc(var(--fs)*1.05)}
 .prdiv{margin:10px 0 6px;display:flex;align-items:center;gap:8px;color:var(--warn-ink);font-size:calc(var(--fs)*.85);
   font-weight:var(--fwb);text-transform:uppercase;letter-spacing:.04em}
@@ -2226,6 +2232,7 @@ const CFG = {
     noteMs:        5000,  // how long a message pop-up stays up
     undoMs:        8000,  // ...and one with an Undo button, which needs time to reach
     offerMs:      15000,  // ...and one offering to do something, which needs reading first
+    twiceMs:        400,  // a second tap this soon after a list redrew was meant for the button that was there
     saveDebounceMs: 300,  // collapse a drag's many renders into one write
     slopMouse:        3,  // px before a press becomes a drag
     slopTouch:        8,  // more, because fingers wobble
@@ -4919,9 +4926,10 @@ function boardMove(t, key, before){
   }
 }
 /* Moved out of a column that has not started into one that has: does that
-   give anyone more work under way than their week holds? Said, not stopped. */
-function warnStarted(t, was){
-  if (phaseOf(was) !== "open" || phaseOf(t.status) !== "wip") return;
+   give anyone more work under way than their week holds? Said, not stopped;
+   true if it was. `more`: anything else to say with it. */
+function warnStarted(t, was, more = ""){
+  if (phaseOf(was) !== "open" || phaseOf(t.status) !== "wip") return false;
   const over = [], ps = parentSet();
   for (const {name} of peopleOf(t)){
     const cap = S.people.find(p => p.name === name)?.capacity;
@@ -4930,7 +4938,8 @@ function warnStarted(t, was){
       .reduce((a, x) => a + ptsLeft(x) * (sharesOf(x).find(p => p.name === name)?.f ?? 0), 0);
     if (under > cap + OVER_EPS) over.push(`${name} has ${fmtLoad(under)} pts under way, more than their week of ${fmtLoad(cap)}`);
   }
-  if (over.length) note(`${t.key} is under way, and ${over.join("; ")}.`, {warn:true, undo:true});
+  if (over.length) note(`${t.key} is under way, and ${over.join("; ")}.${more}`, {warn:true, undo:true});
+  return over.length > 0;
 }
 
 /* days a task has sat in its current status, in CALENDAR days */
@@ -6244,8 +6253,7 @@ function paintBring(){
   const names = ts => ts.slice(0, 3).map(num).join(", ") + (ts.length > 3 ? ` and ${ts.length - 3} more` : "");
   const row = (t, tick) => {
     const x = p.set.get(t.id), b = p.now.get(t.id);
-    const early = x?.left ? S.deps.filter(d => d.succ === t.id && d.kind === "FS").map(d => taskOf(d.pred))
-                                  .filter(q => q && !isDone(q) && !bars.get(q.id).finished) : [];
+    const early = x?.left ? unmet(t) : [];
     return `<div class="brrow"><label>${tick ? `<input type="checkbox" data-br="${esc(t.id)}"${x ? " checked" : ""}>` : ""}
         <span><span class="key">${esc(num(t))}</span> ${esc(t.title)}</span></label>
       <span class="brd">${esc(span(bars.get(t.id)))}${x || !tick ? ` → <b>${esc(x?.left ? fmtDate(b.finish) : span(b))}</b>` : " stays"}</span>
@@ -6536,7 +6544,7 @@ el("loadgrid").addEventListener("click", e => {
  * A column per person. Its list is what the day planner (planner.js) put on
  * that person for the day shown, highest priority score first (score.js),
  * with each part of the score in view; what the planner could only overbook
- * sits under a "beyond capacity" line. +25% and Done move work along
+ * sits under a "beyond capacity" line. Start, +25% and Done move work along
  * without opening the task. Under it, Next up: that person's highest-scored
  * work not on the list -- tasks without points included, which the planner
  * cannot place. The day is today by default; the arrows walk ahead.
@@ -6653,9 +6661,11 @@ function renderPrioView(){
           ${s ? `<span class="prs" title="${esc(scoreTip(s))}">imp ${Math.round(s.imp)} · urg ${Math.round(s.urg)} · press ${Math.round(s.prs)}${
             s.st ? ` · started ${Math.round(s.st)}` : ""}${s.risk ? ` · risk ${Math.round(s.risk)}` : ""}${
             s.wait >= 0.5 ? ` · waiting ${Math.round(s.wait)}` : ""}</span>` : ""}</div>
-        <div class="prp"><i class="lb"><i style="--f:${pct / 100}"></i></i><span>${pct}%</span>
-          <button type="button" data-act="more" title="Add a quarter to its % done">+25%</button>
-          <button type="button" data-act="done" title="Move it to ${esc(firstDone() || "a done column")}">✓ Done</button></div>
+        <div class="prp"><span class="prg"><i class="lb"><i style="--f:${pct / 100}"></i></i><span>${pct}%</span></span>
+          <span class="prq">${phaseOf(t.status) === "open" && firstStarted()
+            ? `<button type="button" data-act="start" title="Move it to ${esc(firstStarted())}, started today">▶ Start</button>`
+            : `<button type="button" data-act="more" title="Add a quarter to its % done">+25%</button>`}
+          <button type="button" data-act="done" title="Move it to ${esc(firstDone() || "a done column")}">✓ Done</button></span></div>
       </div>
       <span class="prsc" title="${esc(scoreTip(s))}">${s ? s.total : ""}</span></div>`;
   };
@@ -6758,11 +6768,31 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 
 // the first column ticked Done, where ✓ takes a task
 const firstDone = () => S.statuses.find(s => S.statusCfg[s]?.done) || null;
+// and the first ticked Started, where ▶ does
+const firstStarted = () => S.statuses.find(s => S.statusCfg[s]?.started && !S.statusCfg[s].done) || null;
+// what it waits for that is not finished yet
+const unmet = t => S.deps.filter(d => d.succ === t.id && d.kind === "FS").map(d => taskOf(d.pred))
+                         .filter(q => q && !isDone(q) && !bars.get(q.id)?.finished);
+/* A tap redraws the lists, and then something else is under the finger: +25%
+   where Start was, or the next task's Done. A second tap that quick was meant
+   for the first button, so it counts only if that is still the one there. */
+let lastAct = {on: null, at: -Infinity};
 
 el("prio").addEventListener("click", e => {
   const row = e.target.closest(".pri[data-id]"); if (!row || performance.now() < noClickUntil) return;
   const t = taskOf(row.dataset.id); if (!t) return;
   const act = e.target.closest("button[data-act]")?.dataset.act;
+  const on = `${t.id} ${act}`, now = performance.now();
+  if (on !== lastAct.on && now - lastAct.at < CFG.ui.twiceMs) return;
+  if (act) lastAct = {on, at: now};
+  if (act === "start"){
+    const s = firstStarted(), was = t.status, early = unmet(t); if (!s) return;
+    commit(`Start ${t.key}`, () => setStatus(t, s));
+    render(); drawer();
+    const wait = early.length ? ` ${early.slice(0, 3).map(q => q.key).join(", ")}, which it waits for, ${early.length === 1 ? "isn't" : "aren't"} done yet.` : "";
+    if (!warnStarted(t, was, wait)) note(`${t.key} is under way.${wait}`, {undo:true});
+    return;
+  }
   if (act === "more"){
     commit(`+25% on ${t.key}`, () => { t.pct = Math.min(100, (+t.pct || 0) + 25); });
     render(); drawer(); return;
@@ -8756,7 +8786,8 @@ const HELP = [
     <li><b>Priorities</b> is each person's day, highest <b>score</b> first. The score (1–100) weighs importance, how
       soon it must start, how pressing it is (its own importance and urgency, or the work waiting on it), whether it
       has started, its <b>risk</b>, and how much of the work left waits on it; hover it for its parts. Importance and
-      Risk are set on each task.</li>
+      Risk are set on each task. <b>▶ Start</b> puts a task under way today, <b>+25%</b> adds to its progress, and
+      <b>✓ Done</b> finishes it.</li>
     <li>Work with nobody on it, no points or no dates can't be put on anyone's day. Priorities counts it above the
       lists; open that line to give each task a person and points with a tap.</li>
     <li>A task's <b>When</b> (Day or Night) keeps it to that part of the day.</li>
