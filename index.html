@@ -138,6 +138,35 @@ header{display:flex;flex-direction:column;background:var(--paper);border-bottom:
 #adList .key{color:var(--key)}
 #adList span:last-child{color:var(--muted)}
 #dhealth form,#dbring form{width:calc(var(--fs)*44);max-width:100%}
+#dwrap form{width:calc(var(--fs)*48);max-width:100%}
+#dwrapset form{width:calc(var(--fs)*56);max-width:100%}
+#dwrap button:disabled{opacity:.4;cursor:default}
+.wsg{display:flex;align-items:center;gap:8px;color:var(--muted)}
+.wsr [data-rm]{margin-left:auto}
+.wrh{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;margin-bottom:8px}
+.wrh h2{margin:0 6px 0 0}
+#wrPick{flex-wrap:wrap}
+#dwrap #wrPick button,#dbring #brDay button{border:0;background:none}
+#dwrap #wrPick button[aria-pressed=true],#dbring #brDay button[aria-pressed=true]{background:var(--accent)}
+#wrSum{margin:4px 0 8px}
+#wrSum b{font-size:calc(var(--fs)*1.08)}
+#wrList{max-height:52vh}
+#wrList h3 span{font-weight:var(--fw);opacity:.75}
+#wrList summary{cursor:pointer}
+#wrList summary h3{display:inline-block}
+.hllist .wrrow{display:flex;align-items:center;flex-wrap:wrap;gap:2px 10px;border-top:1px solid var(--rule-soft);border-radius:0}
+.wrrow .wrt{flex:1 1 calc(var(--fs)*14);min-width:0}
+.wrrow .wrs{color:var(--muted);font-variant-numeric:tabular-nums}
+.wsr{display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;padding:8px 0;border-top:1px solid var(--rule-soft)}
+.wsr input,.wsr select{padding:5px 8px;border:1px solid var(--rule);border-radius:var(--r-md);background:var(--paper);color:var(--ink)}
+.wsr [data-k=name]{flex:1 1 calc(var(--fs)*12);min-width:0}
+.wsr [data-k=n]{width:calc(var(--fs)*4.4)}
+#wsBad{margin:8px 0 0;color:var(--crit)}
+#wsBad:empty{display:none}
+#brDay{width:max-content;max-width:100%;margin:0 0 8px}
+#brDay:empty{display:none}
+@media (pointer:coarse){ #dwrap button,#dwrap select,#dwrapset button,.wsr input,.wsr select,#brDay button,#wrList summary{min-height:48px;min-width:48px}
+  #wrList summary h3{margin:14px 0} }
 .hlbring{display:block;width:100%;margin:0 0 4px;padding:9px 12px;text-align:left}
 .brrow{display:flex;align-items:flex-start;gap:4px 10px;flex-wrap:wrap;padding:7px 6px;border-top:1px solid var(--rule-soft)}
 .brrow label{display:flex;gap:8px;flex:1 1 calc(var(--fs)*16);min-width:0;cursor:pointer}
@@ -1575,11 +1604,37 @@ dialog h2+.hint{margin-top:-6px}
   </form>
 </dialog>
 
+<dialog id="dwrap">
+  <form method="dialog">
+    <div class="wrh"><h2>Wrap-up</h2><div class="grp" id="wrPick" role="group" aria-label="Which interval"></div>
+      <button type="button" id="wrEdit" title="Rename them, change how long they are, or add your own">Edit…</button></div>
+    <div class="wrh"><button type="button" id="wrPrev" aria-label="The one before">◀</button><b id="wrWhen" aria-live="polite"></b>
+      <button type="button" id="wrNext" aria-label="The one after">▶</button><span class="spacer"></span>
+      <select id="wrWho" class="filt" aria-label="Whose work"></select></div>
+    <p id="wrSum"></p>
+    <div id="wrList" class="hllist"></div>
+    <div class="rowend"><button type="button" id="wrCopy">Copy as text</button><span class="spacer"></span>
+      <button type="button" id="wrCarry" title="Shows first what would move, and to when"></button><button value="close" class="primary">Close</button></div>
+  </form>
+</dialog>
+
+<dialog id="dwrapset">
+  <form method="dialog" novalidate>
+    <h2>Wrap-up intervals</h2>
+    <p class="hint">Name each one as you like. One that repeats is counted from a day it began on; one with two dates
+      happens once. They are part of the project, so they travel in its file.</p>
+    <div id="wsRows"></div>
+    <button type="button" id="wsAdd">+ Add an interval</button>
+    <p id="wsBad" role="alert"></p>
+    <div class="rowend"><span class="spacer"></span><button type="button" id="wsCancel">Cancel</button><button class="primary">Save</button></div>
+  </form>
+</dialog>
+
 <dialog id="dbring">
   <form method="dialog">
-    <h2>Bring unfinished work up to today</h2>
-    <p class="hint">Work that should have started by now starts today, and what is left of work under way carries on
-      from today. What waits on it follows. Untick anything that should stay where it is.</p>
+    <h2 id="brTitle">Bring unfinished work up to today</h2>
+    <p class="hint" id="brHint"></p>
+    <div class="grp" id="brDay" role="group" aria-label="Go on from"></div>
     <div id="brList" class="hllist"></div>
     <p id="brSum"></p>
     <div class="rowend"><span class="spacer"></span><button value="cancel">Cancel</button><button type="button" id="brOk" class="primary"></button></div>
@@ -2094,6 +2149,7 @@ const DEMO = {
   ],
   keyDates:[],        // named dates tasks start after or are due by (keydates.js)
   templates:[],       // sets of tasks made again and again (templates.js)
+  wraps:null,         // the wrap-up's intervals; null is Day and Week (WRAPS0)
   sprintPattern:null, // sprints made by themselves on set days (sprintauto.js)
   workWeek:null,      // the working days, Monday 0 .. Sunday 6; null is Monday to Friday
   numbering:null,     // "wbs": tasks shown by their place in the tree (1.2.3) rather than their key
@@ -3022,7 +3078,7 @@ const rowOfChange = c => rowsOf(cE(c)).find(r => r.id === c.id);
 // the project, adding a column and editing a custom field are all undoable
 // through exactly the same path as editing a task.
 const PROJF = ["name", "origin", "boardFrom", "doneDays", "numbering", "keyPrefix"];
-const PROJ_JSON = ["holidays", "statuses", "statusCfg", "fields", "people", "baseline", "sprints", "keyDates", "sprintPattern", "workWeek", "templates"];
+const PROJ_JSON = ["holidays", "statuses", "statusCfg", "fields", "people", "baseline", "sprints", "keyDates", "sprintPattern", "workWeek", "templates", "wraps"];
 const projSnap = () => {
   const o = {};
   for (const f of PROJF) o[f] = S[f];
@@ -6257,12 +6313,18 @@ el("hlList").addEventListener("click", e => {
  *   - a repeating task stays: its rhythm is counted from its date, so moving
  *     that would turn "every Saturday" into every Tuesday.
  * The list shows every new date first, and it is one change to undo.
+ *
+ * Or on to the next working day, for closing today (the wrap-up): then what
+ * was to be started or finished today, and was not, is behind as well. A
+ * suggested start moves with today by itself, so it is left to do that.
  * ------------------------------------------------------------------ */
-function behindToday(){
-  const today = todayDate(), parents = parentSet(), move = [], repeats = [];
+// how the change is named, which is how a wrap-up knows one (carriedIn)
+const CARRY_LABEL = /^(Undo: |Redo: )*(Bring|Carry) unfinished work /;
+function behindToday(day = iso(todayDate())){
+  const today = D(day), parents = parentSet(), move = [], repeats = [];
   if (!SCHED_ERR && bars) for (const t of S.tasks){
     const b = bars.get(t.id);
-    if (!b || parents.has(t.id) || b.finished || b.unscheduled || isDone(t)) continue;
+    if (!b || parents.has(t.id) || b.finished || b.unscheduled || b.suggested || isDone(t)) continue;
     if (t.actual_start ? b.finish >= today || !(t.duration > 0) : b.start >= today) continue;
     (t.repeat ? repeats : move).push(t);
   }
@@ -6270,8 +6332,8 @@ function behindToday(){
 }
 /* What it would do, worked out on a copy. skip: ids to leave alone; leftOf:
    id -> days of work left, where the person has said so. */
-function bringPlan(skip, leftOf){
-  const {move, repeats} = behindToday(), day = iso(todayDate()), t0 = cal.toOffset(day), extra = schedExtra();
+function bringPlan(skip, leftOf, day = iso(todayDate())){
+  const {move, repeats} = behindToday(day), t0 = cal.toOffset(day), extra = schedExtra();
   const copy = S.tasks.map(t => ({...t})), by = new Map(copy.map(t => [t.id, t]));
   const on = move.filter(t => !skip.has(t.id)), set = new Map();        // id -> what it is given
   for (const t of on){
@@ -6294,15 +6356,23 @@ function bringPlan(skip, leftOf){
     overdue: leaves.filter(t => !isDone(t) && extra.due.has(t.id) && now.get(t.id).finish > D(extra.due.get(t.id))),
     from: last(bars), to: last(now)};
 }
-let bring = null;                       // while the list is open: {skip, left}
-function openBring(){
+let bring = null;                       // while the list is open: {skip, left, day}
+function openBring(day){
   if (!recompute()) return;
-  bring = {skip: new Set(), left: new Map()};
+  bring = {skip: new Set(), left: new Map(), day: day || iso(todayDate())};
   paintBring();
   el("dbring").showModal();
 }
+const carryTo = day => day === iso(todayDate()) ? "today" : day === dayAfter(iso(todayDate())) ? "tomorrow" : `${DOW[dowOf(D(day))]}, ${fmtDate(day)}`;
 function paintBring(){
-  const p = bringPlan(bring.skip, bring.left), span = b => +b.start === +b.finish ? fmtDate(b.start) : `${fmtDate(b.start)} – ${fmtDate(b.finish)}`;
+  const now = iso(todayDate()), next = nextWorkDay(), to = carryTo(bring.day);
+  el("brTitle").textContent = bring.day === now ? "Bring unfinished work up to today" : `Carry unfinished work over to ${to}`;
+  el("brHint").textContent = `Work that should have started by now starts ${to}, and what is left of work under way carries on from ${to}. `
+    + "What waits on it follows. Untick anything that should stay where it is.";
+  // on a day off, today and the next working day are the same day to the plan
+  el("brDay").innerHTML = cal.toOffset(now) === cal.toOffset(next) ? "" : [now, next].map(d =>
+    `<button type="button" data-day="${d}" aria-pressed="${d === bring.day}">From ${esc(carryTo(d))}</button>`).join("");
+  const p = bringPlan(bring.skip, bring.left, bring.day), span = b => +b.start === +b.finish ? fmtDate(b.start) : `${fmtDate(b.start)} – ${fmtDate(b.finish)}`;
   const names = ts => ts.slice(0, 3).map(num).join(", ") + (ts.length > 3 ? ` and ${ts.length - 3} more` : "");
   const row = (t, tick) => {
     const x = p.set.get(t.id), b = p.now.get(t.id);
@@ -6313,7 +6383,7 @@ function paintBring(){
       ${x?.left ? `<p class="brn">Under way since ${esc(fmtDate(t.actual_start))}${t.pct != null ? `, ${esc(Math.round(t.pct))}% done` : ""}.
         <label for="brl-${esc(t.id)}" style="display:inline">Working days left:</label>
         <input type="number" id="brl-${esc(t.id)}" data-brl="${esc(t.id)}" min="0" step="any" value="${esc(x.left)}"></p>` : ""}
-      ${early.length ? `<p class="brn">Started before ${esc(names(early))} finished, so what is left is planned from today, not after ${early.length === 1 ? "it" : "them"}.</p>` : ""}</div>`;
+      ${early.length ? `<p class="brn">Started before ${esc(names(early))} finished, so what is left is planned from ${esc(to)}, not after ${early.length === 1 ? "it" : "them"}.</p>` : ""}</div>`;
   };
   const cap = CFG.show.historyPage, more = n => n > cap ? `<p class="hint">and ${n - cap} more</p>` : "";
   el("brList").innerHTML = p.rows.slice(0, cap).map(t => row(t, true)).join("") + more(p.rows.length)
@@ -6340,11 +6410,13 @@ el("brList").addEventListener("change", e => {
 });
 // Enter in a days-left box takes the number; it would otherwise press Cancel
 el("brList").addEventListener("keydown", e => { if (e.key === "Enter" && e.target.dataset.brl){ e.preventDefault(); e.target.blur(); } });
+el("brDay").onclick = e => { const b = e.target.closest("[data-day]"); if (!b) return;
+  bring.day = b.dataset.day; paintBring(); el("brDay").querySelector('[aria-pressed="true"]')?.focus(); };
 el("brOk").onclick = () => {
-  const p = bringPlan(bring.skip, bring.left), n = p.set.size;
+  const p = bringPlan(bring.skip, bring.left, bring.day), n = p.set.size, now = p.day === iso(todayDate());
   el("dbring").close();
   if (!n) return;
-  commit("Bring unfinished work up to today", () => {
+  commit(now ? "Bring unfinished work up to today" : `Carry unfinished work over to ${fmtDate(p.day)}`, () => {
     for (const [id, x] of p.set){
       const t = taskOf(id);
       if (x.start){ EDITS.not_before(t, p.day); continue; }
@@ -6353,7 +6425,7 @@ el("brOk").onclick = () => {
     }
   });
   render(); drawer();
-  note(`Brought ${n} task${n === 1 ? "" : "s"} up to today${p.follow.length ? `, and ${p.follow.length} more follow${p.follow.length === 1 ? "s" : ""}` : ""}. `
+  note(`${now ? "Brought" : "Carried"} ${n} task${n === 1 ? "" : "s"} ${now ? "up to today" : `over to ${carryTo(p.day)}`}${p.follow.length ? `, and ${p.follow.length} more follow${p.follow.length === 1 ? "s" : ""}` : ""}. `
      + `The plan now finishes ${fmtDate(p.to)}.`, {undo:true});
 };
 
@@ -6696,12 +6768,14 @@ function renderPrioView(){
       <button type="button" id="prNext" title="The day after">▶</button></div>
     <b class="prday">${esc(+day === +today ? "Today" : DOW[dowOf(day)])}, ${esc(fmtDate(day))}</b>
     <button type="button" class="ghost" id="prPresent" title="Today's work, big and full screen: for a tablet on the wall">Present</button>
+    <button type="button" class="ghost" id="prWrap" title="What today, this week or any other stretch came to: done, not finished, added">Wrap-up</button>
     <span class="hint" style="margin:0">Each person's work for the day, as planned into their week, highest score
       first. Hover a score for its parts; click a task to open it.</span>`;
   el("prPrev").onclick = () => { prioDay = iso(addD(day, -1)); render(); };
   el("prNext").onclick = () => { prioDay = iso(addD(day, 1)); render(); };
   el("prToday").onclick = () => { prioDay = null; render(); };
   el("prPresent").onclick = openPresent;
+  el("prWrap").onclick = () => openWrap();
 
   const scoreOf = t => SCORES.get(t.id)?.total ?? 0;
   const item = (t, n, pts, parts, beyond) => {
@@ -7914,7 +7988,7 @@ function renderMetricsView(){
       <span class="mth">${head}</span><b>${big}</b><span class="mts">${small}</span></div>`;
   const tiles = [
     tile("Scope", esc(nPts(leaves.length, scopePts)), "every task, finished or not"),
-    tile("Done", esc(nPts(done.length, sumPts(done))), esc(`${nPts(recent.length, sumPts(recent))} in the last ${pace} weeks`)),
+    tile("Done", esc(nPts(done.length, sumPts(done))), esc(`${nPts(recent.length, sumPts(recent))} in the last ${pace} weeks: click for a wrap-up`), "", "wrap"),
     tile("Still to do", esc(nPts(open.length, leftPts)), esc(`${open.filter(t => !(t.points > 0)).length} without points`)),
     tile("Finish", planned ? esc(fmtDate(planned)) : "—", esc(planned ? (atPace ? `as planned; ${fmtDate(atPace)} at the pace of the last ${pace} weeks`
       : "as planned; no pace yet to forecast from") : "nothing left with dates")),
@@ -8016,9 +8090,10 @@ el("metrics").addEventListener("click", e => {
   const u = e.target.closest("[data-u]")?.dataset.u;
   if (u){ burnUnit = u; keep("pm.burnUnit", u === "tasks" ? "tasks" : ""); return render(); }
   if (e.target.closest('[data-act="health"]')) el("health").click();
+  if (e.target.closest('[data-act="wrap"]')) openWrap();
 });
 el("metrics").addEventListener("keydown", e => {
-  if ((e.key === "Enter" || e.key === " ") && e.target.matches('[data-act="health"]')){ e.preventDefault(); el("health").click(); }
+  if ((e.key === "Enter" || e.key === " ") && e.target.matches('[data-act="health"],[data-act="wrap"]')){ e.preventDefault(); e.target.click(); }
 });
 
 /* ---- asking how much work it was ---- */
@@ -8051,6 +8126,366 @@ el("remind").addEventListener("click", e => {
   commit(`Effort on ${t.key}: ${LOE[v].toLowerCase()}`, () => { t.loe = v; });
   render(); drawer();
 });
+/* ------------------------------------------------------------------ *
+ * Wrap-up: what a day, a week or any other stretch of time came to.
+ *
+ * S.wraps lists the intervals: {id, name, every, from}, one after another
+ * from a day it began on (`every` as a repeat is written: 1d, 2w, 3m), or
+ * {id, name, from, to}, just once. None saved means Day and Week, WRAPS0.
+ * They are the project's, journalled and in its file, so everyone who has
+ * the project has them; which one this device looked at last is its own.
+ *
+ * What slipped is not guessed. The log holds every change with its before
+ * and after, so projectAt() gives the project as it stood when the interval
+ * began, cpm() plans it as it would have that day, and that plan is set
+ * against what is done now. What was added or pulled in since counts by the
+ * plan at the interval's end, or just before it was carried over. Read only: nothing here is
+ * saved, so a finish date put right later puts the wrap-up right too.
+ *
+ * With several people's changes merged: each change counts at the time it
+ * was made, not when it was merged, and the merge itself, which only
+ * restates them, is skipped. So two devices with the same changes say the
+ * same (up to their clocks and time zones). A day is the shortest interval
+ * there can be, since a finish is a date, not a time.
+ * ------------------------------------------------------------------ */
+const WRAPS0 = [{id: "day", name: "Day", every: "1d", from: "2024-01-01"}, {id: "week", name: "Week", every: "1w", from: "2024-01-01"}];
+const wrapList = () => S.wraps?.length ? S.wraps : WRAPS0;
+let wrapAt = {id: pref("pm.wrap", () => true, "day"), back: 0, who: ""};
+
+/* The first and last day of an interval: the one today is in, or `back` of
+   them before it. Counted from its first day each time, not from the one
+   before, so a month from the 31st comes back to the 31st. */
+function wrapSpan(w, back = 0){
+  if (!w.every) return {from: w.from, to: w.to};
+  const r = parseRepeat(w.every), a = D(w.from), today = todayDate();
+  const start = k => stepDate(a, {n: r.n * k, unit: r.unit});
+  let k = r.unit === "d" || r.unit === "w" ? Math.floor((today - a) / DAY / (r.unit === "w" ? 7 * r.n : r.n))
+    : Math.floor(((today.getUTCFullYear() - a.getUTCFullYear()) * 12 + today.getUTCMonth() - a.getUTCMonth()) / (r.unit === "y" ? 12 * r.n : r.n));
+  while (start(k) > today) k--;
+  while (start(k + 1) <= today) k++;
+  return {from: iso(start(k - back)), to: iso(addD(start(k - back + 1), -1))};
+}
+const dayStarts = day => { const [y, m, d] = day.split("-").map(Number); return +new Date(y, m - 1, d); };      // here, as todayDate() has it
+const dayAfter = (day, n = 1) => iso(addD(D(day), n));
+
+/* The log by row, in time order (merged logs are not), without the merges. */
+function logByRow(){
+  const list = LOG.filter(t => !t.merge).map(t => ({t, at: +new Date(t.at)})).sort((a, b) => a.at - b.at), by = new Map();
+  for (const {t, at} of list) for (const c of t.changes){
+    const k = `${cE(c)}|${c.id}`;
+    (by.get(k) ?? by.set(k, []).get(k)).push({at, c});
+  }
+  return {list, by};
+}
+/* The project as it stood at a moment. A field is what the last change up to
+   then left, or what the first one after it found; a row was there if it had
+   been added and not deleted, or if deleting it is the first thing that
+   happened to it since. Comments are left out. */
+function projectAt(L, at){
+  const P = {...S, comments: []}, set = new Map();
+  for (const x of L.by.get("project|project") || [])
+    if (x.at <= at) set.set(x.c.field, x.c.to); else if (!set.has(x.c.field)) set.set(x.c.field, x.c.from);
+  for (const [f, v] of set){
+    if (PROJF.includes(f)) P[f] = v;
+    else if (PROJ_JSON.includes(f)) P[f] = v == null ? v : JSON.parse(v);
+  }
+  const rows = e => {
+    const now = new Map(rowsOf(e).map(r => [r.id, r])), out = [], ids = new Set(now.keys());
+    for (const k of L.by.keys()) if (k.startsWith(e + "|")) ids.add(k.slice(e.length + 1));
+    for (const id of ids){
+      const xs = L.by.get(`${e}|${id}`);
+      if (!xs){ out.push(now.get(id)); continue; }
+      let there = null, row = now.get(id), next = null;
+      for (const x of xs){
+        if (cOp(x.c) === "upd") continue;
+        if (x.at <= at){ there = cOp(x.c) === "add"; row ??= x.c.row; } else { next = x.c; break; }
+      }
+      if (next && cOp(next) === "del") row = next.row;
+      if (!row || !(there ?? (next ? cOp(next) === "del" : now.has(id)))) continue;
+      row = {...row};
+      const known = new Set();
+      for (const {at: when, c} of xs){
+        if (cOp(c) !== "upd"){ if (when > at) break; continue; }
+        if (when <= at) row[c.field] = c.to; else if (!known.has(c.field)) row[c.field] = c.from;
+        known.add(c.field);
+      }
+      out.push(row);
+    }
+    return out;
+  };
+  P.tasks = rows("task");
+  const ids = new Set(P.tasks.map(t => t.id));
+  P.tasks = P.tasks.map(t => t.parent_id != null && !ids.has(t.parent_id) ? {...t, parent_id: null} : t);
+  P.deps = rows("dep").filter(d => ids.has(d.pred) && ids.has(d.succ));
+  return P;
+}
+/* A project planned as on a day of its own: the page's S, calendar and today
+   are swapped for a moment and put back, unjournalled and unrendered. Null
+   if its links went in a circle then. */
+function planOn(P, day){
+  const was = {S, cal, today: CFG.today};
+  try {
+    S = P; CFG.today = day;
+    S.sprints ||= []; S.keyDates ||= [];
+    cal = new Cal(S.origin, S.holidays || [], weekendOf(S.workWeek));
+    const extra = schedExtra();
+    return {bars: cpm(S.tasks, S.deps, cal, extra), due: extra.due};
+  } catch { return null; }
+  finally { S = was.S; cal = was.cal; CFG.today = was.today; }
+}
+// tasks a "Bring up to today" or "Carry over" moved between two moments, and when it first did; less any undone
+function carriedIn(L, from, to){
+  const out = new Map();
+  for (const {t, at} of L.list) if (at >= from && at < to && CARRY_LABEL.test(t.label))
+    for (const c of t.changes) if (cE(c) === "task") t.kind === "undo" ? out.delete(c.id) : out.has(c.id) || out.set(c.id, at);
+  return out;
+}
+
+/* One interval, worked out. Every open task lands in one list at most:
+     ahead   still to come in it, by the plan as it is now
+     behind  was due before it began, and nobody re-planned it into it
+     late    was to be finished in it, by its plan at any of those times
+     idle    only its start has gone by
+     moved   none of those, but it was started or its % done went up
+   A suggested date moves with today, so it is no plan: only a deadline counts
+   for such a task. Deleted tasks are left out, as on the Metrics page. */
+function wrapUp(w, back, who){
+  const {from, to} = wrapSpan(w, back), today = iso(todayDate());
+  const out = {w, back, who, from, to, today, future: from > today, running: from <= today && to >= today,
+               done: [], late: [], idle: [], moved: [], ahead: [], behind: [], added: [], planned: 0, kept: 0, since: null, loop: false};
+  if (out.future || !recompute()) return out;
+  const L = logByRow(), t0 = dayStarts(from), t1 = dayStarts(dayAfter(to)), running = out.running;
+  const cut = running ? today : to, gone = to > today ? dayAfter(today, -1) : to;       // the last day of it that is over; the last day counts as it
+  const P0 = projectAt(L, t0 - 1), plan0 = planOn(P0, from), was = new Map(P0.tasks.map(t => [t.id, t]));
+  const P1 = running ? S : projectAt(L, t1 - 1), plan1 = running ? {bars, due: schedExtra().due} : planOn(P1, to);
+  const then = running ? new Map(S.tasks.map(t => [t.id, t])) : new Map(P1.tasks.map(t => [t.id, t]));
+  const carried = carriedIn(L, t0, t1), plans = new Map();
+  // the plan it was carried over from, for work the plan at the start did not have here
+  const planCarried = at => plans.get(at) ?? plans.set(at, planOn(projectAt(L, at - 1), iso(localDay(new Date(at))))).get(at);
+  out.loop = !plan0 || !plan1;
+  if (L.list.length && iso(localDay(new Date(L.list[0].at))) > from) out.since = iso(localDay(new Date(L.list[0].at)));
+
+  const mine = t => !who || peopleOf(t).some(p => p.name === who);
+  const firm = (plan, id) => { const b = plan?.bars.get(id); return b && !b.summary && !b.finished && !b.unscheduled && !b.suggested ? b : null; };
+  // when it is to be finished by: its plan, or its deadline if that is sooner
+  const by = (plan, id) => { const b = plan?.bars.get(id); if (!b || b.summary || b.finished) return null;
+    const f = firm(plan, id) ? iso(b.finish) : null, d = plan.due.get(id) || null;
+    return !f || (d && d < f) ? d && {day: d, due: true} : {day: f}; };
+  const part = t => who ? sharesOf(t).find(p => p.name === who)?.f ?? 0 : 1;
+
+  for (const c of completions()) if (c.date >= from && c.date <= cut && mine(c.t))
+    out.done.push({t: c.t, date: c.date, pts: c.t.points > 0 ? c.t.points * part(c.t) : 0});
+  const doneIds = new Set(out.done.map(x => x.t.id));
+
+  for (const t of leafTasks()){
+    if (!mine(t) || !then.has(t.id)) continue;
+    if (!was.has(t.id)) out.added.push({t});
+    const closed = isDone(t) ? finishedOn(t) : null, doneNow = doneIds.has(t.id);
+    if (closed && closed < from) continue;                                   // finished before it, whenever that was said
+    const d0 = by(plan0, t.id), d1 = by(plan1, t.id);
+    if (d0 && d0.day >= from && d0.day <= to){ out.planned++; if (doneNow) out.kept++; }
+    if (doneNow && !t.repeat || closed && closed <= cut) continue;
+    const a = was.get(t.id), z = then.get(t.id), b0 = firm(plan0, t.id), b1 = firm(plan1, t.id), f1 = b1 && iso(b1.finish);
+    const planC = carried.has(t.id) && !(d0 && d0.day <= to) ? planCarried(carried.get(t.id)) : null, dC = by(planC, t.id);
+    const p0 = Math.round(+a?.pct || 0), p1 = Math.round(+z.pct || 0), startedIn = z.actual_start && z.actual_start >= from && z.actual_start <= cut;
+    const x = {t, pct: p1 > p0 ? `${p0}% → ${p1}%` : p1 ? `${p1}% done` : "", started: startedIn ? z.actual_start : null,
+               was: doneNow ? null : dC && dC.day <= to ? dC : d0, now: null, doneOn: null};      // doneNow: a repeating task, done once in it already
+    // where it stands since: done after all, or planned for later
+    x.doneOn = closed ?? (running ? null : (t.done_dates || []).find(d => d > to) ?? null);
+    const nb = x.doneOn ? null : firm({bars}, t.id); if (nb && iso(nb.finish) > to) x.now = iso(nb.finish);
+    if (to > today && f1 && f1 >= today && f1 <= to){ x.now = null; x.on = f1; out.ahead.push(x); }
+    else if (x.was && x.was.day < from && !(f1 && f1 >= from && f1 <= to)) out.behind.push(x);
+    else if (x.was && x.was.day <= to || d1 && d1.day <= gone){ if (!x.was || x.was.day > to) x.was = d1; out.late.push(x); }
+    else if (!z.actual_start && !p1 && !doneNow && [b0, firm(planC, t.id), b1].some(b => b && iso(b.start) <= gone)){
+      x.start = [b0, firm(planC, t.id), b1].filter(Boolean).map(b => iso(b.start)).sort()[0];
+      x.now = nb && iso(nb.start) > x.start ? iso(nb.start) : null; out.idle.push(x); }
+    else if (p1 > p0 || startedIn) out.moved.push(x);
+  }
+  // by day, then what matters most first
+  const day = x => x.on ?? x.start ?? x.was?.day ?? "", score = x => SCORES.get(x.t.id)?.total ?? 0;
+  out.done.sort((a, b) => a.date.localeCompare(b.date));
+  for (const k of ["late", "idle", "ahead", "behind"]) out[k].sort((a, b) => day(a).localeCompare(day(b)) || score(b) - score(a));
+  return out;
+}
+
+/* ---- in words: the dialog and Copy say the same ---- */
+const WRAP_PARTS = [
+  ["done", "Done"], ["late", "Not finished"], ["idle", "Not started yet, and should be"], ["moved", "Moved along"],
+  ["ahead", "Still to come"], ["behind", "Already behind when it began"], ["added", "Added during it"]];
+function wrapWhen(r){
+  if (r.from === r.to) return `${r.from === r.today ? "Today, " : r.from === dayAfter(r.today, -1) ? "Yesterday, " : ""}${DOW[dowOf(D(r.from))]} ${fmtDate(r.from)}`;
+  const left = Math.round((D(r.to) - D(r.today)) / DAY);
+  return `${fmtDate(r.from)} – ${fmtDate(r.to)}` + (!r.running ? "" : left ? `, ${plural(left, "day")} to go` : ", ends today");
+}
+function wrapSays(k, x, r){
+  const one = r.from === r.to, t = x.t, out = [];
+  if (k === "done") return [!one && fmtDate(x.date), x.pts > PLAN_EPS && `${fmtLoad(x.pts)} pts`].filter(Boolean).join(" · ");
+  if (k === "added") return [t.popup && "pop-up", isDone(t) && "done"].filter(Boolean).join(" · ");
+  if (k === "ahead") out.push(x.on === r.today ? "today" : fmtDate(x.on), x.was && x.was.day < x.on && `was ${x.was.due ? "due " : ""}${fmtDate(x.was.day)}`);
+  else if (x.start) out.push(`to start ${fmtDate(x.start)}`);
+  else if (k === "moved" && x.now && x.was?.day === x.now){ if (x.started) out.push(one ? "started" : `started ${fmtDate(x.started)}`);
+    return [...out, x.pct, `to finish ${fmtDate(x.now)}`].filter(Boolean).join(" · "); }
+  else if (x.was && !(one && x.was.day === r.from)) out.push(`${x.was.due ? "due" : "planned for"} ${fmtDate(x.was.day)}`);
+  if (x.started) out.push(one ? "started" : `started ${fmtDate(x.started)}`);
+  if (x.pct) out.push(x.pct);
+  if (x.doneOn) out.push(`done ${fmtDate(x.doneOn)}`); else if (x.now) out.push(`now ${fmtDate(x.now)}`);
+  return out.filter(Boolean).join(" · ");
+}
+function wrapSum(r){
+  if (r.future) return [`It starts ${fmtDate(r.from)}.`, []];
+  const pts = r.done.reduce((a, x) => a + x.pts, 0), n = k => r[k].length;
+  const head = [`${n("done")} done${pts > PLAN_EPS ? ` (${fmtLoad(pts)} pts)` : ""}`, n("late") && `${n("late")} not finished`,
+    n("idle") && `${n("idle")} not started`, n("ahead") && `${n("ahead")} still to come`, n("behind") && `${n("behind")} already behind`, n("added") && `${n("added")} added`].filter(Boolean).join(" · ");
+  const more = [];
+  if (r.planned) more.push(`Of the ${plural(r.planned, "task")} planned for it when it began, ${r.kept} ${r.kept === 1 ? "is" : "are"} done${r.to > r.today ? " so far" : ""}.`);
+  if (r.loop) more.push("The links went in a circle then, so what was planned can't be worked out.");
+  else if (r.since) more.push(`Changes are on record from ${fmtDate(r.since)}, so the plan at its start is taken to be what it was that day.`);
+  return [head, more];
+}
+function wrapText(r){
+  const [head, more] = wrapSum(r), who = t => allPeople().length > 1 && !r.who ? whoShort(t) : "";
+  const out = [`${S.name || "Untitled project"}: ${r.w.name}, ${wrapWhen(r)}${r.who ? `, ${r.who}` : ""}`, head, ...more];
+  for (const [k, title] of WRAP_PARTS) if (r[k].length){
+    out.push("", title);
+    for (const x of r[k]){ const says = [who(x.t), wrapSays(k, x, r)].filter(Boolean).join(", "); out.push(`- ${num(x.t)} ${x.t.title}${says ? ` (${says})` : ""}`); }
+  }
+  return out.join("\n");
+}
+
+/* ---- the dialog ---- */
+let wrapNow = null;                     // what is on show, for Copy
+// the day unfinished work goes on from: a stretch that ends today is being closed, so the next working day
+const nextWorkDay = () => iso(cal.toDate(cal.toOffset(dayAfter(iso(todayDate())))));
+const carryFrom = r => r.to === r.today ? nextWorkDay() : r.today;
+function openWrap(id){
+  wrapAt = {id: id ?? wrapAt.id, back: 0, who: allPeople().includes(filt.who) ? filt.who : ""};
+  paintWrap();
+  el("dwrap").showModal();
+  el("wrPick").querySelector('[aria-pressed="true"]').focus();        // not on the first, which may be another
+}
+function paintWrap(){
+  const list = wrapList(), w = list.find(x => x.id === wrapAt.id) || list[0], people = allPeople();
+  const r = wrapNow = wrapUp(w, w.every ? wrapAt.back : 0, wrapAt.who), [head, more] = wrapSum(r);
+  el("wrPick").innerHTML = list.map(x => `<button type="button" data-w="${esc(x.id)}" aria-pressed="${x === w}">${esc(x.name)}</button>`).join("");
+  el("wrWhen").textContent = wrapWhen(r);
+  el("wrPrev").hidden = el("wrNext").hidden = !w.every;
+  el("wrPrev").disabled = r.from <= [S.origin, ...LOG.slice(0, 1).map(t => iso(localDay(new Date(t.at))))].sort()[0];
+  el("wrNext").disabled = wrapAt.back <= 0;
+  el("wrWho").hidden = people.length < 2;
+  el("wrWho").innerHTML = `<option value="">Everyone</option>` + people.map(n => `<option${n === wrapAt.who ? " selected" : ""}>${esc(n)}</option>`).join("");
+  el("wrSum").innerHTML = `<b>${esc(head)}</b>${more.map(m => `<br>${esc(m)}`).join("")}`;
+  const cap = CFG.show.historyPage, shut = new Set(["behind", "added"]);
+  el("wrList").innerHTML = WRAP_PARTS.filter(([k]) => r[k].length).map(([k, title]) => {
+    const rows = r[k].slice(0, cap).map(x => `<button type="button" class="hlrow wrrow" data-task="${esc(x.t.id)}">
+        <span class="wrt"><span class="key">${esc(num(x.t))}</span> ${esc(x.t.title)}</span>
+        <span class="wrs">${esc(wrapSays(k, x, r))}</span>${people.length > 1 ? avatars(x.t) : ""}</button>`).join("")
+      + (r[k].length > cap ? `<p class="hint">and ${r[k].length - cap} more</p>` : "");
+    return shut.has(k) ? `<details><summary><h3>${title} <span>${r[k].length}</span></h3></summary>${rows}</details>`
+                       : `<h3>${title} <span>${r[k].length}</span></h3>${rows}`;
+  }).join("") || (r.future ? "" : `<p class="hint">Nothing was due, done or added.</p>`);
+  const day = r.future ? null : carryFrom(r), n = day && !SCHED_ERR ? behindToday(day).move.length : 0;
+  el("wrCarry").hidden = !n;
+  el("wrCarry").textContent = `Carry ${plural(n, "unfinished task")} over to ${day === r.today ? "today" : day === dayAfter(r.today) ? "tomorrow" : DOW[dowOf(D(day ?? r.today))]}…`;
+  el("wrCopy").textContent = "Copy as text"; el("wrCopy").disabled = r.future;
+}
+el("wrPick").onclick = e => { const b = e.target.closest("[data-w]"); if (!b) return;
+  wrapAt = {...wrapAt, id: b.dataset.w, back: 0}; keep("pm.wrap", wrapAt.id); paintWrap(); el("wrPick").querySelector('[aria-pressed="true"]').focus(); };
+el("wrPrev").onclick = () => { wrapAt.back++; paintWrap(); };
+el("wrNext").onclick = () => { wrapAt.back--; paintWrap(); };
+el("wrWho").onchange = e => { wrapAt.who = e.target.value; paintWrap(); };
+el("wrCarry").onclick = () => { const day = carryFrom(wrapNow); el("dwrap").close(); openBring(day); };
+el("wrList").addEventListener("click", e => {
+  const b = e.target.closest("[data-task]"); if (!b) return;
+  el("dwrap").close();
+  if (view === "load" || view === "metrics" || view === "templates") setView("gantt");
+  sel = b.dataset.task; render(); drawer();
+});
+el("wrCopy").onclick = async () => {
+  const text = wrapText(wrapNow); let ok = false;
+  try { await navigator.clipboard.writeText(text); ok = true; }
+  catch {                               // no clipboard here, or not allowed: the way every browser has
+    const a = document.createElement("textarea"); a.value = text; el("dwrap").append(a); a.select();
+    ok = document.execCommand("copy"); a.remove(); }
+  el("wrCopy").textContent = ok ? "Copied ✓" : "This browser won't let it copy";
+};
+
+/* ---- its names and intervals ---- */
+let dWraps = [];                        // the rows being edited; S has them only on Save
+const WRAP_UNITS = {d: "days", w: "weeks", m: "months", y: "years"};
+function openWrapSet(){
+  dWraps = wrapList().map(w => { const r = parseRepeat(w.every), now = wrapSpan(w);
+    // a repeating one shows the day this one began, which is as good a day to count from as the first
+    return {id: w.id, name: w.name, once: !w.every, n: r?.n ?? 1, unit: r?.unit ?? "w", from: now.from, to: w.to ?? now.to, saved: w, shown: now.from}; });
+  paintWrapSet();
+  el("wsBad").textContent = "";
+  el("dwrapset").showModal();
+}
+function paintWrapSet(){
+  el("wsRows").innerHTML = dWraps.map((w, i) => `<div class="wsr" data-i="${i}">
+    <input data-k="name" maxlength="40" value="${esc(w.name)}" placeholder="Its name, e.g. Pay period" aria-label="Name">
+    <span class="wsg"><select data-k="once" aria-label="How often"><option value="">every</option><option value="1"${w.once ? " selected" : ""}>once</option></select>
+    ${w.once ? "" : `<input type="number" data-k="n" min="1" max="999" step="1" value="${esc(w.n)}" aria-label="How many">
+      <select data-k="unit" aria-label="Days, weeks, months or years">${Object.entries(WRAP_UNITS).map(([k, l]) =>
+        `<option value="${k}"${k === w.unit ? " selected" : ""}>${+w.n === 1 ? l.slice(0, -1) : l}</option>`).join("")}</select>`}</span>
+    ${!w.once && w.unit === "d" && +w.n === 1 ? "" : `<span class="wsg">from
+      <input type="date" data-k="from" value="${esc(w.from)}" aria-label="${w.once ? "Its first day" : "A day one begins on"}"></span>`}
+    ${w.once ? `<span class="wsg">to <input type="date" data-k="to" value="${esc(w.to)}" aria-label="Its last day"></span>` : ""}
+    <button type="button" data-rm class="danger" aria-label="Remove ${esc(w.name || "this interval")}" title="Remove it">✕</button></div>`).join("");
+}
+// as it is typed, so a row drawn again never loses a name still being written
+el("wsRows").addEventListener("input", e => {
+  const row = e.target.closest(".wsr"), k = e.target.dataset.k;
+  if (row && k && k !== "once") dWraps[+row.dataset.i][k] = e.target.value;
+});
+el("wsRows").addEventListener("change", e => {
+  const row = e.target.closest(".wsr"), k = e.target.dataset.k; if (!row || !k) return;
+  const w = dWraps[+row.dataset.i]; w[k] = k === "once" ? !!e.target.value : e.target.value.trim();
+  if (k === "name" || k === "from" || k === "to") return;
+  setTimeout(() => {                    // once the press that ended the change is over, as in the task panel
+    const a = document.activeElement, at = a?.closest?.(".wsr") && a.dataset.k ? `.wsr[data-i="${a.closest(".wsr").dataset.i}"] [data-k="${a.dataset.k}"]` : null;
+    paintWrapSet(); if (at) el("wsRows").querySelector(at)?.focus();
+  }, 0);
+});
+el("wsRows").addEventListener("click", e => {
+  if (!e.target.closest("[data-rm]")) return;
+  dWraps.splice(+e.target.closest(".wsr").dataset.i, 1); paintWrapSet();
+});
+el("wsAdd").onclick = () => {
+  const mon = weekOf(todayDate());
+  dWraps.push({id: newId(), name: "", once: false, n: 2, unit: "w", from: mon, to: dayAfter(mon, 13)});
+  paintWrapSet(); el("wsRows").querySelector(".wsr:last-child [data-k=name]").focus();
+};
+// what is wrong with the rows, in a sentence, or the list they make
+function readWraps(){
+  if (!dWraps.length) return "Keep at least one.";
+  const names = new Set(), out = [];
+  for (const w of dWraps){
+    const name = String(w.name).trim(), n = Number(w.n);
+    if (!name) return "Each one needs a name.";
+    if (names.has(name.toLowerCase())) return `Two are called ${name}. Give each its own name.`;
+    names.add(name.toLowerCase());
+    if (!isDay(w.from) || (w.once && !isDay(w.to))) return `${name} needs ${w.once ? "a first and a last day" : "a day to count from"}.`;
+    if (w.once){ if (w.to < w.from) return `${name} ends before it starts.`; out.push({id: w.id, name, from: w.from, to: w.to}); continue; }
+    if (!Number.isInteger(n) || n < 1 || n > 999) return `${name} needs a whole number of ${WRAP_UNITS[w.unit]}, from 1 to 999.`;
+    const every = `${n}${w.unit}`, same = w.saved?.every === every && (w.from === w.shown || every === "1d");
+    out.push({id: w.id, name, every, from: same ? w.saved.from : w.from});    // left alone, it keeps the day it was counted from
+  }
+  return out;
+}
+el("dwrapset").querySelector("form").addEventListener("submit", e => {
+  e.preventDefault();
+  const got = readWraps();
+  if (typeof got === "string"){ el("wsBad").textContent = got; return; }
+  commit("Wrap-up intervals", () => { S.wraps = same(got, WRAPS0) ? null : got; });
+  el("dwrapset").close();
+  render();
+  if (!wrapList().some(w => w.id === wrapAt.id)) wrapAt.id = wrapList()[0].id;
+  wrapAt.back = 0;
+  if (el("dwrap").open) paintWrap();
+});
+el("wsCancel").onclick = () => el("dwrapset").close();
+el("wrEdit").onclick = openWrapSet;
+
 /* ------------------------------------------------------------------ *
  * Drag: move sets a not-before constraint, resize sets duration.
  * ------------------------------------------------------------------ */
@@ -8848,6 +9283,17 @@ const HELP = [
     <li>A task's <b>When</b> (Day or Night) keeps it to that part of the day.</li>
     <li><b>Present</b>, on Priorities, shows today's lists big and full screen, with a ✓ to mark each done: for a
       tablet on the wall. It moves on by itself as the day does; <kbd>Esc</kbd> or Close ends it.</li></ul>`},
+  {id: "wrap", title: "Wrap-ups", views: [], html: `
+    <ul><li><b>Wrap-up</b>, on Priorities (or the Done tile on Metrics), says what a day, a week or any other stretch
+      came to: what got done, what was planned and isn't finished, what moved along and what was added. ◀ goes back
+      to the ones before.</li>
+    <li>It compares with the plan <b>as it stood when the stretch began</b>, worked out from the history, so moving a
+      task to next week doesn't hide that it was meant for this one. Deleted tasks are left out.</li>
+    <li><b>Edit…</b> renames them and adds your own: every so many days, weeks, months or years, or once, between two
+      dates. They are kept with the project.</li>
+    <li><b>Carry over…</b> moves what is left to the next working day, or to today. It lists every new date first, and
+      <b>Undo</b> takes it back.</li>
+    <li><b>Copy as text</b> puts it on the clipboard, to paste into a message.</li></ul>`},
   {id: "table", title: "The Table", views: ["table"], html: `
     <ul><li>Every task is a row and every field a cell: type into it, and it saves as you leave it. <kbd>Enter</kbd> goes
       down a row, <kbd>Esc</kbd> puts the cell back.</li>
@@ -10403,6 +10849,10 @@ const isDay = v => isStr(v) && /^\d{4}-\d{2}-\d{2}$/.test(v) && !isNaN(+D(v)) &&
 const isWhen = v => (isStr(v) || v instanceof Date) && !isNaN(+new Date(v));
 const opt = test => v => v == null || test(v);
 const listOf = test => v => Array.isArray(v) && v.every(test);
+/* A build from before a project field was made does not know that the log
+   holds it as JSON text, so merging one in leaves S with the text itself. The
+   file it saves then has to open here all the same. */
+const unJson = v => { if (!isStr(v)) return v; try { return JSON.parse(v); } catch { return v; } };
 const LINK_KINDS = ["FS", "SS", "FF"];
 const SPRINT_STATES = ["planned", "active", "closed"];
 
@@ -10472,6 +10922,9 @@ const PROJECT_RULES = {
                 && opt(v => Number.isInteger(v) && v >= 1)(p.every) && opt(v => Number.isInteger(v) && v >= 1 && v <= 26)(p.ahead)
                 && opt(isDay)(p.from) && opt(listOf(isDay))(p.skip)), "must be days of the week, how often and how far ahead"],
   templates: ["templates", opt(Array.isArray), "must be a list (checkTemplates says more)"],
+  wraps:     ["wrap-up intervals", v => opt(listOf(w => isObj(w) && isStr(w.id) && !!w.id && isStr(w.name) && isDay(w.from)
+                && (w.every == null ? isDay(w.to) && w.to >= w.from : isStr(w.every) && /^[1-9]\d{0,2}[dwmy]$/.test(w.every))))(unJson(v)),
+              "must each have a name and how often it comes round, or a first and a last day"],
   boardFrom: ["hidden levels", opt(v => Number.isInteger(v) && v >= 1), "must be a level"],
   doneDays:  ["days Done shows", opt(v => Number.isInteger(v) && v >= 1), "must be a whole number of days"],
   baseline:  ["baseline", opt(b => isObj(b) && isWhen(b.saved) && isObj(b.bars)
@@ -10615,6 +11068,7 @@ function normalize(st){
   st.people    = st.people   || [];
   st.keyDates  = st.keyDates || [];      // named dates tasks start after or are due by; see keydates.js
   st.templates = st.templates || [];     // sets of tasks made again and again; see templates.js
+  st.wraps     = unJson(st.wraps) ?? null;       // the wrap-up's intervals; null is Day and Week, see WRAPS0
   st.sprintPattern = st.sprintPattern ?? null;   // sprints made by themselves; see sprintauto.js
   st.workWeek  = st.workWeek ?? null;    // working days, Monday 0; null is Monday to Friday
   st.numbering = st.numbering ?? null;  // "wbs" shows WBS numbers in place of keys; see wbsAll()

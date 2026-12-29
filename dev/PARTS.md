@@ -172,12 +172,15 @@ Changes here carry back to the source by text match (see below).
 | Priorities: tasks on nobody's day (`notPlanned`, `#priotri`) | `priorities.js`; view markup; `CFG.show` | safe |
 | Priorities: ▶ Start on tasks not started, in place of +25% (`firstStarted`, `unmet`); every control 48 px by touch; a quick second tap can't reach another button (`lastAct`, `CFG.ui.twiceMs`). `warnStarted()` takes extra text and says whether it spoke | `priorities.js`; board (`warnStarted`); Priorities styles; Help | safe |
 | App icon menu: Add task and Today (`shortcuts` in the manifest; `fromAddress` reads `#add`, `#today`, `#task=<id>`), and the Add tasks dialog (`openAdd`, `dadd`), which is quick add's own box with `opts.dialog` | quick add; startup; dialog markup; Help; **`manifest.webmanifest`, `HOW-TO-INSTALL.txt` and two new files, `shortcut-add.png` and `shortcut-today.png`, which `make_single.py` has to copy into `Android/`** | safe |
+| Wrap-up for a day, a week or an interval of your own (`wrapUp`, dialogs `dwrap` and `dwrapset`), opened from Priorities and from Metrics' Done tile. The plan at an interval's start is worked out from the log (`logByRow`, `projectAt`, `planOn`), which is only read | a part of its own after Metrics; `priorities.js` (button); `metrics.js` (tile); dialog markup; styles; Help | safe |
+| Project field `wraps`, the wrap-up's intervals (null is Day and Week, `WRAPS0`) | journal `PROJ_JSON`; `DEMO`; `normalize`; import check `PROJECT_RULES` | additive, as `risk` and `work_days` are |
+| Unfinished work can be carried over to the next working day as well as brought up to today (`openBring(day)`, `behindToday(day)`, `CARRY_LABEL`); a suggested start is left to move by itself | the part after the Health check | safe |
 | Reminder notifications go through the service worker (`systemNotice`; `notificationclick` in `sw.js`; `#task=<id>` opens a task) | `reminders.js`; startup; **`sw.js`** | safe, but `sw.js` changes too |
 | Asks the browser to keep the project (`keepStorage`), and says so in the File menu | persistence; File menu markup | safe |
 
 Until these changes reach the PC source, run the same version on every
 device (the Pages address works on a PC too). An older build keeps a task's
-`risk` and `work_days` when it opens a project, but it won't track edits to
+`risk` and `work_days`, and the project's `wraps`, when it opens a project, but it won't track edits to
 them in its history or carry them across a merge.
 
 `node dev/tests/all.js` checks all of the above from 2026-12-29 on. Give it a
