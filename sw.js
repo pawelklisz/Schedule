@@ -8,7 +8,7 @@
 /* Bump this to ship an update to an installed copy served from static/.
    The Android/ build replaces it with a hash of the files, so that copy
    never needs bumping by hand -- see make_single.py. */
-const CACHE = "pmcore-d2966fd55a";
+const CACHE = "pmcore-51ffc2c50f";
 const ASSETS = [
   "./",
   "./index.html",

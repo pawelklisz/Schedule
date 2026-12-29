@@ -104,3 +104,5 @@ BACK IT UP
 The tablet's copy lives in Chrome's storage. Clearing Chrome's site data,
 uninstalling the app, or resetting the tablet erases it, with no warning.
 Export now and then, and keep the file somewhere that is itself backed up.
+On the tablet, File -> Share backup sends one straight to Google Drive,
+email or another app. It is a .txt file; Import project reads it as it is.

@@ -1276,7 +1276,9 @@ dialog h2+.hint{margin-top:-6px}
       <summary class="ghost" title="Export, import, and the other ways out">File</summary>
       <div class="menupop">
         <button id="save" title="Download the whole project as a .json file">Export project</button>
-        <button id="open" title="Load a project .json file, replacing what is on this device">Import project&#8230;</button>
+        <button id="share" hidden title="Send a copy to Google Drive, email or another app, so it is not only on this device">Share backup&#8230;</button>
+        <p class="hint" id="shInfo" hidden></p>
+        <button id="open" title="Load a project file or a shared backup, merging it or replacing what is on this device">Import project&#8230;</button>
         <button id="saveapp" title="Download a copy of this app with the project inside it &#8212; one file that carries the work to another machine">Save as app</button>
         <hr>
         <button id="csv" title="Download the schedule as a spreadsheet &#8212; a report, not a backup">Export CSV</button>
@@ -1351,7 +1353,7 @@ dialog h2+.hint{margin-top:-6px}
       <select id="fLevel" aria-label="Show levels" title="Fold the task list to a level: the groups at it and below close"></select>
     </div>
   </div>
-  <input type="file" id="file" accept="application/json,.json" hidden>
+  <input type="file" id="file" accept="application/json,.json,text/plain,.txt" hidden>
 </header>
 
 <div id="rhprobe" aria-hidden="true"></div>
@@ -1863,7 +1865,7 @@ dialog h2+.hint{margin-top:-6px}
     <button type="button" class="ghost" id="tplCap" title="Make a template from a group of tasks you already have">Capture from tasks…</button>
     <button type="button" class="ghost" id="tplImport" title="Bring in templates from a file: a templates file, or a project's">Import…</button>
     <button type="button" class="ghost" id="tplExport" title="Download every template as a file, for another project">Export all</button>
-    <input type="file" id="tplFile" accept="application/json,.json" hidden>
+    <input type="file" id="tplFile" accept="application/json,.json,text/plain,.txt" hidden>
     <span class="hint" style="margin:0">Kept with the project, so they travel in its file.</span>
   </div>
   <div id="tplbody"><div id="tpllist"></div><div id="tpled"></div></div>
@@ -9333,6 +9335,9 @@ const HELP = [
       Installing the app usually gets that agreement.</li>
     <li>Clearing the browser's site data, or resetting the device, <b>deletes it</b>. So: a <b>weekly backup</b> file
       goes to Downloads (File menu), or to a folder you pick, such as your Google Drive folder, on a desktop.</li>
+    <li><b>File → Share backup…</b>, where the device has a share menu, sends a copy to Google Drive, email or another
+      app, so it isn't only on this device. It is a <code>.txt</code> file, since browsers won't share a
+      <code>.json</code> one; <b>Import project</b> reads both.</li>
     <li>To move work between devices: <b>File → Export project</b> on one, <b>File → Import project</b> on the other,
       and choose <b>Merge</b>. It shows first what merging would change; both devices' work is kept, and where both
       changed the same thing, the later change wins.</li>
@@ -10186,7 +10191,41 @@ function paintBackup(){
   el("bkDir").hidden = !("showDirectoryPicker" in window);
   el("bkDir").textContent = backupDir ? "Back up to another folder…" : "Back up to a folder…";
   el("bkDirOff").hidden = !backupDir;
+  el("share").hidden = !canShareFile;
+  el("shInfo").hidden = !canShareFile;
+  el("shInfo").textContent = backup.shared ? `Last shared ${fmtWhen(new Date(backup.shared))}.` : "Not shared from this device yet.";
 }
+/* ---- sharing a backup ---- */
+/* The device's own share menu, with the project as a file: Drive, email,
+   whatever is installed. It is the way off the device where there is no
+   folder to write to.
+   It goes as .txt. Chrome shares only the file types on a list of its own,
+   and .json is not on it (share_service_impl.cc, ShareServiceImpl.java:
+   text/plain and .txt are, no more than 50 MB, no ".." in the name). Nor can
+   canShare() be asked, since it says yes to any file; so a refusal is caught,
+   and the backup downloads instead. What is in it is an export, and Import
+   reads either.
+   It never sets the weekly backup's clock back: closing the menu can look
+   the same as sending (Android does not always say how it ended), and an app
+   taking the file is not the file having arrived. */
+const canShareFile = (() => { try { return !!navigator.share && !!navigator.canShare?.({files: [new File(["{}"], "a.txt", {type: "text/plain"})]}); }
+                              catch { return false; } })();
+const shareName = () => `${String(S.name || "").replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "schedule"}-backup-${stampName(new Date())}.txt`;
+async function shareBackup(){
+  flushEdits();                         // a half-typed field goes with it
+  const file = new File([JSON.stringify(projectDoc())], shareName(), {type: "text/plain"});
+  try { await navigator.share({files: [file], title: file.name}); }        // nothing awaited before it: it needs the tap itself
+  catch (e) {
+    // the menu closed without choosing, or one already open
+    if (e?.name === "AbortError" || e?.name === "InvalidStateError") return;
+    exportProject("backup");
+    return note("This browser wouldn't open its share menu, so the backup is in your Downloads. Copy it somewhere off this device.", {warn: true});
+  }
+  backup.shared = new Date().toISOString(); keepBackup();
+  note("Handed the backup to the app you chose. Check there that it arrived.");
+}
+el("share").onclick = shareBackup;
+
 /* A browser may clear a site's storage by itself when the device runs short
    of space, unless the site has asked it not to and it agreed. Asked for
    once a visit, when a change is saved: there is work to keep then, and
@@ -10263,6 +10302,8 @@ async function backupNow(weekly, said){
   if (await toFolder(name, JSON.stringify(projectDoc(), null, 1)))
     return note(said || `This week's backup is in the folder ${backupDir.name}.`);
   exportProject("weekly-backup");
+  if (canShareFile && !backupDir)
+    return note("This week's backup is in your Downloads, on this same device. Send a copy somewhere else too?", {act: ["Share…", shareBackup]});
   note(backupDir ? `Couldn't write to the folder ${backupDir.name}, so this week's backup is in Downloads.`
                  : "This week's backup is in your Downloads. A copy somewhere else, like Google Drive, makes it a real one.",
        {warn: !!backupDir});

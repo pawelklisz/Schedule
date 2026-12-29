@@ -176,6 +176,7 @@ Changes here carry back to the source by text match (see below).
 | Project field `wraps`, the wrap-up's intervals (null is Day and Week, `WRAPS0`) | journal `PROJ_JSON`; `DEMO`; `normalize`; import check `PROJECT_RULES` | additive, as `risk` and `work_days` are |
 | Unfinished work can be carried over to the next working day as well as brought up to today (`openBring(day)`, `behindToday(day)`, `CARRY_LABEL`); a suggested start is left to move by itself | the part after the Health check | safe |
 | Reminder notifications go through the service worker (`systemNotice`; `notificationclick` in `sw.js`; `#task=<id>` opens a task) | `reminders.js`; startup; **`sw.js`** | safe, but `sw.js` changes too |
+| Share backup (`shareBackup`, `canShareFile`): the project through the device's share menu, as `.txt` because Chrome won't share `.json`; Import takes `.txt` too; the weekly backup's message offers it | weekly backup; File menu and file inputs (markup); Help; `HOW-TO-INSTALL.txt` | safe |
 | Asks the browser to keep the project (`keepStorage`), and says so in the File menu | persistence; File menu markup | safe |
 
 Until these changes reach the PC source, run the same version on every
