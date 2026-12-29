@@ -165,11 +165,22 @@ Changes here carry back to the source by text match (see below).
 | Settings: "Use as Importance / Risk" for choice fields | project settings (Fields) | safe |
 | Demo: Priority and Risk custom fields become Importance and Risk | State → `DEMO` | safe |
 | Save on leaving the app: a half-typed field is committed and the pending save written at once when the app is hidden (`leaving`, `saveNow`); a comment being written is kept on the device until posted (`cDrafts`, localStorage `pm.cdraft`) | persistence; drawer | safe: same storage format |
+| Task panel redraws after the press that ends an edit, not during it (`settling`, `redrawSoon`, `heldIn`, `putBack`); `render()` and `drawer()` return early while a panel field's own change handler runs; `flushEdits()` does too | drawer; first lines of `render()`; `flushEdits()` | safe |
+| Bring unfinished work up to today (`behindToday`, `bringPlan`, `openBring`, dialog `dbring`), opened from the Health check. Changes tasks' `not_before` and `duration` only; `cpm()` is untouched | a part of its own after the Health check; dialog markup; Help | safe |
+| Built-in task field `work_days`: the days of work in a started task whose `duration` was stretched to today. Used through `workDays()` for what is left, group % (`rollups`), the score's waiting part (`score.js`) and captured templates (`templates.js`); `workload()` counts what is left from today | journal `FIELDS.task`; `EDITS` → `edits.js`; `setStatus`, `recur`, bar drag; import check `TASK_RULES` | additive, like `risk`: both older builds open such a file and work out the same dates. **If `schedule.py` or `journal.py` reject unknown task fields, add it there** |
+| Quick add reads `@name 2p fri !high` at the end of a line (`readLine`) and takes a pasted list; a card's due chip shows the task's own due date | quick add; board card | safe |
+| Priorities: tasks on nobody's day (`notPlanned`, `#priotri`) | `priorities.js`; view markup; `CFG.show` | safe |
+| Reminder notifications go through the service worker (`systemNotice`; `notificationclick` in `sw.js`; `#task=<id>` opens a task) | `reminders.js`; startup; **`sw.js`** | safe, but `sw.js` changes too |
+| Asks the browser to keep the project (`keepStorage`), and says so in the File menu | persistence; File menu markup | safe |
 
 Until these changes reach the PC source, run the same version on every
 device (the Pages address works on a PC too). An older build keeps a task's
-`risk` when it opens a project, but it won't track Risk edits in its history
-or carry them across a merge.
+`risk` and `work_days` when it opens a project, but it won't track edits to
+them in its history or carry them across a merge.
+
+`node dev/tests/all.js` checks all of the above from 2026-12-29 on. Give it a
+folder with a built `index.html` and `sw.js` to run the same checks on a build
+from the PC source.
 
 Splitting the bundle into guessed files now would make this harder, not
 easier. Where a guessed boundary is wrong, git treats the real files as
