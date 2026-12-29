@@ -129,7 +129,17 @@ header{display:flex;flex-direction:column;background:var(--paper);border-bottom:
 .hllist .hlrow{display:block;width:100%;text-align:left;border:0;background:none;padding:5px 6px;border-radius:var(--r-sm);cursor:pointer;color:var(--ink)}
 .hllist .hlrow:hover{background:var(--panel)}
 .hllist .key{color:var(--key)}
-#dhealth form{width:calc(var(--fs)*44);max-width:100%}
+#dhealth form,#dbring form{width:calc(var(--fs)*44);max-width:100%}
+.hlbring{display:block;width:100%;margin:0 0 4px;padding:9px 12px;text-align:left}
+.brrow{display:flex;align-items:flex-start;gap:4px 10px;flex-wrap:wrap;padding:7px 6px;border-top:1px solid var(--rule-soft)}
+.brrow label{display:flex;gap:8px;flex:1 1 calc(var(--fs)*16);min-width:0;cursor:pointer}
+.brrow .brd{color:var(--muted);font-variant-numeric:tabular-nums}
+.brrow .brd b{color:var(--ink)}
+.brrow .brn{flex:1 0 100%;margin:0;padding-left:calc(var(--fs)*1.9);color:var(--muted);font-size:calc(var(--fs)*.92)}
+.brrow .brn input{width:calc(var(--fs)*4.6);padding:3px 7px;border:1px solid var(--rule);border-radius:var(--r-md);background:var(--paper);color:var(--ink)}
+#brSum{margin:8px 0 0}
+#brSum .late{color:var(--crit)}
+@media (pointer:coarse){ .hlbring{padding:12px} .brrow input[type=checkbox]{width:20px;height:20px} .brrow .brn input{padding:7px 8px} }
 h1{font-size:calc(var(--fs)*1.08);font-weight:var(--fwb);margin:0;letter-spacing:-.01em}
 /* the project name is also the way to rename it */
 #pname{cursor:pointer;border-radius:4px;padding:2px 5px;margin:-2px -5px}
@@ -1524,6 +1534,17 @@ dialog h2+.hint{margin-top:-6px}
   </form>
 </dialog>
 
+<dialog id="dbring">
+  <form method="dialog">
+    <h2>Bring unfinished work up to today</h2>
+    <p class="hint">Work that should have started by now starts today, and what is left of work under way carries on
+      from today. What waits on it follows. Untick anything that should stay where it is.</p>
+    <div id="brList" class="hllist"></div>
+    <p id="brSum"></p>
+    <div class="rowend"><span class="spacer"></span><button value="cancel">Cancel</button><button type="button" id="brOk" class="primary"></button></div>
+  </form>
+</dialog>
+
 <dialog id="dfill">
   <form method="dialog">
     <h2 id="fiTitle">Fill the sprint</h2>
@@ -2422,7 +2443,7 @@ function scoreAll(){
   const left = new Map(), bit = new Map(), days = [];
   for (const t of S.tasks){
     if (!live(t)) continue;
-    const d = Math.max(0, (+t.duration || 0) * (1 - Math.min(100, Math.max(0, +t.pct || 0)) / 100));
+    const d = Math.max(0, (+workDays(t) || 0) * (1 - Math.min(100, Math.max(0, +t.pct || 0)) / 100));
     left.set(t.id, d); bit.set(t.id, days.length); days.push(d);
   }
   const words = Math.ceil(days.length / 32), reach = new Map(), wdays = new Map();
@@ -2562,6 +2583,7 @@ function workload(){
   const parents = new Set(S.tasks.map(t => t.parent_id).filter(p => p != null));
   const cap = new Map(S.people.map(p => [p.name, p.capacity ?? null]));
   const byPerson = new Map(S.people.map(p => [p.name, new Map()]));   // name -> week -> {pts, items}
+  const now = cal.toOffset(iso(todayDate()));
 
   for (const t of S.tasks){
     if (parents.has(t.id) || !t.assignee || !(t.points > 0)) continue;
@@ -2570,11 +2592,15 @@ function workload(){
     if (!b || b.unscheduled) continue;             // no dates yet: nowhere to put its load
     // the days its span touches (actual dates move it; part of a day is a day
     // here); a milestone's points land on its day
-    const d0 = Math.floor(b.es), days = Math.max(1, Math.ceil(b.ef) - d0);
+    let d0 = Math.floor(b.es), pts = t.points;
+    const end = Math.max(d0 + 1, Math.ceil(b.ef));
+    // brought up to today: what is left of it, over the days it has left
+    if (t.work_days != null){ d0 = Math.min(end - 1, Math.max(d0, now)); pts *= 1 - Math.min(100, Math.max(0, +t.pct || 0)) / 100; }
+    const days = end - d0;
     // shared between people, each carries their fraction of the points
     for (const {name, f} of sharesOf(t)){
       if (!(f > 0)) continue;
-      const per = t.points * f / days;
+      const per = pts * f / days;
       if (!byPerson.has(name)) byPerson.set(name, new Map());
       const weeks = byPerson.get(name);
       for (let o = d0; o < d0 + days; o++){
@@ -2938,7 +2964,7 @@ const rowsOf = e => e === "task" ? S.tasks : e === "dep" ? S.deps : S.comments;
 const FIELDS = {
   task: ["key","title","parent_id","status","assignee","duration","points","pct","not_before",
          "actual_start","actual_finish","repeat","sprint","pos","cpos","status_since","when",
-         "start_key","start_days","due_key","importance","risk",
+         "start_key","start_days","due_key","importance","risk","work_days",
          "due_date","popup","rush","repeat_to","remind_at","remind_lead","spos","loe"],
   dep:  ["pred","succ","kind","lag"],
   comment: [],                       // a comment is immutable once made
@@ -3174,7 +3200,7 @@ function setStatus(t, v){
   t.status_since = new Date().toISOString();
   const today = iso(todayDate()), ph = phaseOf(v);
   if (ph === "open"){
-    t.actual_start = null; t.actual_finish = null;
+    t.actual_start = null; t.actual_finish = null; unstretch(t);
     if (wasDone && t.pct === 100) t.pct = null;        // reopened: not 100% any more
     return;
   }
@@ -3239,7 +3265,7 @@ function recur(t){
   t.done_dates = [...(t.done_dates || []), t.actual_finish || iso(today)];
   // back to the column chosen for it, if that is still a column and not a done one
   t.status = S.statuses.includes(t.repeat_to) && !S.statusCfg[t.repeat_to]?.done ? t.repeat_to : S.statuses[0];
-  t.actual_start = null; t.actual_finish = null; t.pct = null;
+  t.actual_start = null; t.actual_finish = null; t.pct = null; unstretch(t);
   t.not_before = iso(next);
   return t.not_before;
 }
@@ -3254,6 +3280,22 @@ function recur(t){
  * ------------------------------------------------------------------ */
 // a number of working days, as a duration holds it: not below 0, to two decimals
 const days2 = v => Math.max(0, Math.round((+v || 0) * 100) / 100);
+/* A started task brought up to today (bringPlan) is stretched: its duration
+   runs from the day it started, over the days nothing was done on it, to
+   where what is left of it ends. t.work_days keeps how long the work itself
+   takes, so what is left is never worked out from the stretched length --
+   used twice, that turned 2.4 days left into 41 -- and a group's % done, the
+   score and a template captured from it count the work, not the wait. Not
+   there on any other task. The schedulers never read it. */
+const workDays = t => t.work_days ?? t.duration;
+// its duration set by hand: a day longer is a day more work
+function restretch(t, d){
+  if (t.work_days != null) t.work_days = days2(t.work_days + d - t.duration) || null;
+}
+// not started after all: as long as its work again
+function unstretch(t){
+  if (t.work_days != null){ t.duration = t.work_days; t.work_days = null; }
+}
 const EDITS = {
   title:      (t, v) => { t.title = String(v).trim() || t.title; },
   status:     (t, v) => { if (S.statuses.includes(v)) setStatus(t, v); },       // invariant 10c
@@ -3261,7 +3303,7 @@ const EDITS = {
   who:        (t, v) => setPeople(t, String(v).trim() ? [{name: v, pct: 100}] : []),
   sprint:     (t, v) => setSprint(t, v),
   // working days, to two decimals: the schedulers count in hundredths of one (invariant 3)
-  duration:   (t, v) => { t.duration = days2(v); push(t); },
+  duration:   (t, v) => { restretch(t, days2(v)); t.duration = days2(v); push(t); },
   // whole numbers, about an hour each; anything above nothing is at least one
   points:     (t, v) => { const n = parseFloat(v); t.points = Number.isFinite(n) ? (n > 0 ? Math.max(1, Math.round(n)) : 0) : null; },
   pct:        (t, v) => { const n = parseFloat(v); t.pct = Number.isFinite(n) ? Math.min(100, Math.max(0, n)) : null; },
@@ -3270,7 +3312,7 @@ const EDITS = {
   risk:       (t, v) => { t.risk = RISK.includes(v) ? v : null; },
   not_before: (t, v) => { t.not_before = v || null; push(t); },
   due_date:   (t, v) => { t.due_date = v || null; },
-  actual_start: (t, v) => { t.actual_start = v || null; },
+  actual_start: (t, v) => { t.actual_start = v || null; if (!v) unstretch(t); },
   actual_finish: (t, v) => {
     t.actual_finish = v || null;
     // finished means done: take the card to a done column as well, through
@@ -4557,7 +4599,7 @@ function rollups(){
   const kids = childMap(), out = new Map(), crit = new Set();
   const walk = t => {
     const cs = kids.get(t.id);
-    if (!cs){ const w = Math.max(1, t.duration || 0); return {w, done: w * (t.pct || 0), any: t.pct != null, crit: !!bars?.get(t.id)?.critical}; }
+    if (!cs){ const w = Math.max(1, workDays(t) || 0); return {w, done: w * (t.pct || 0), any: t.pct != null, crit: !!bars?.get(t.id)?.critical}; }
     let w = 0, done = 0, any = false, cr = false;
     for (const c of cs){ const r = walk(c); w += r.w; done += r.done; any = any || r.any; cr = cr || r.crit; }
     out.set(t.id, any && w ? Math.round(done / w) : null);
@@ -5987,11 +6029,15 @@ el("health").onclick = () => {
     return xs.length ? `<h3>${head}</h3>` + xs.map((x, i) => `<button type="button" class="hlrow" data-i="${list.indexOf(x)}">`
       + (x.t ? `<span class="key">${esc(num(x.t))}</span> <span class="ht">${esc(x.t.title)}</span> — ` : "") + `${esc(x.text)}</button>`).join("") : "";
   };
-  el("hlList").innerHTML = list.length ? rows("problem", "Problems") + rows("warning", "Warnings")
-                                       : `<p class="hint">Nothing wrong: no deadline missed, nothing late, everyone within their room.</p>`;
+  const n = behindToday().move.length;
+  el("hlList").innerHTML = (n ? `<button type="button" class="hlbring" title="Shows first what would move, and to when">Bring ${
+      n === 1 ? "1 unfinished task" : `${n} unfinished tasks`} up to today…</button>` : "")
+    + (list.length ? rows("problem", "Problems") + rows("warning", "Warnings")
+                                       : `<p class="hint">Nothing wrong: no deadline missed, nothing late, everyone within their room.</p>`);
   el("dhealth").showModal();
 };
 el("hlList").addEventListener("click", e => {
+  if (e.target.closest(".hlbring")){ el("dhealth").close(); return openBring(); }
   const r = e.target.closest(".hlrow"); if (!r) return;
   const x = lastHealth[+r.dataset.i]; if (!x) return;
   el("dhealth").close();
@@ -5999,6 +6045,123 @@ el("hlList").addEventListener("click", e => {
   else if (x.t){ if (view === "load" || view === "prio") setView("gantt"); sel = x.t.id; render(); drawer(); }
   else if (x.sprint){ fillSprint(x.sprint.id); }
 });
+
+/* ------------------------------------------------------------------ *
+ * Bring unfinished work up to today: what a scheduler calls moving the
+ * data date (MS Project: "reschedule uncompleted work"). Dates that have
+ * gone by with the work not done are no plan, and they drag the finish into
+ * the past with them. Nothing here schedules: it changes the tasks' own
+ * dates, as a person would by hand, and cpm() works out the rest --
+ *   - not started, and should have by now: not before today. Only where its
+ *     links would let it start in the past; the rest follow what they wait
+ *     for, with no fixed date left behind on them;
+ *   - under way, and should be finished: stretched to today plus what is
+ *     left of it (see work_days). It carries on from today even if it was
+ *     started before what it waits for was done, since cpm() pins a started
+ *     task by its dates, not its links; the list says so where it happens;
+ *   - a repeating task stays: its rhythm is counted from its date, so moving
+ *     that would turn "every Saturday" into every Tuesday.
+ * The list shows every new date first, and it is one change to undo.
+ * ------------------------------------------------------------------ */
+function behindToday(){
+  const today = todayDate(), parents = parentSet(), move = [], repeats = [];
+  if (!SCHED_ERR && bars) for (const t of S.tasks){
+    const b = bars.get(t.id);
+    if (!b || parents.has(t.id) || b.finished || b.unscheduled || isDone(t)) continue;
+    if (t.actual_start ? b.finish >= today || !(t.duration > 0) : b.start >= today) continue;
+    (t.repeat ? repeats : move).push(t);
+  }
+  return {move, repeats};
+}
+/* What it would do, worked out on a copy. skip: ids to leave alone; leftOf:
+   id -> days of work left, where the person has said so. */
+function bringPlan(skip, leftOf){
+  const {move, repeats} = behindToday(), day = iso(todayDate()), t0 = cal.toOffset(day), extra = schedExtra();
+  const copy = S.tasks.map(t => ({...t})), by = new Map(copy.map(t => [t.id, t]));
+  const on = move.filter(t => !skip.has(t.id)), set = new Map();        // id -> what it is given
+  for (const t of on){
+    const c = by.get(t.id);
+    if (!t.actual_start){ c.not_before = day; set.set(t.id, {start: true}); continue; }
+    const undone = 1 - Math.min(100, Math.max(0, +t.pct || 0)) / 100, work = workDays(t);
+    // at 100% but not in a done column: the rest of a day to close it out
+    const left = leftOf.get(t.id) || days2(work * undone) || Math.min(1, work);
+    c.duration = days2(Math.max(0, t0 - cal.toOffset(t.actual_start)) + left);
+    set.set(t.id, {left, duration: c.duration, work: undone > 0 ? days2(left / undone) : work});
+  }
+  const now = cpm(copy, S.deps, cal, extra);
+  for (const t of on) if (!t.actual_start && now.get(t.id).hold?.free >= t0) set.delete(t.id);     // its links see to it
+  const parents = parentSet(), moved = (a, b) => iso(a.start) !== iso(b.start) || iso(a.finish) !== iso(b.finish);
+  const leaves = S.tasks.filter(t => !parents.has(t.id) && !now.get(t.id).unscheduled);
+  const last = m => new Date(Math.max(...leaves.map(t => +m.get(t.id).finish)));
+  return {day, set, now, repeats,
+    rows: move.filter(t => set.has(t.id) || (skip.has(t.id) && !moved(bars.get(t.id), now.get(t.id)))),
+    follow: leaves.filter(t => !set.has(t.id) && moved(bars.get(t.id), now.get(t.id))),
+    overdue: leaves.filter(t => !isDone(t) && extra.due.has(t.id) && now.get(t.id).finish > D(extra.due.get(t.id))),
+    from: last(bars), to: last(now)};
+}
+let bring = null;                       // while the list is open: {skip, left}
+function openBring(){
+  if (!recompute()) return;
+  bring = {skip: new Set(), left: new Map()};
+  paintBring();
+  el("dbring").showModal();
+}
+function paintBring(){
+  const p = bringPlan(bring.skip, bring.left), span = b => +b.start === +b.finish ? fmtDate(b.start) : `${fmtDate(b.start)} – ${fmtDate(b.finish)}`;
+  const names = ts => ts.slice(0, 3).map(num).join(", ") + (ts.length > 3 ? ` and ${ts.length - 3} more` : "");
+  const row = (t, tick) => {
+    const x = p.set.get(t.id), b = p.now.get(t.id);
+    const early = x?.left ? S.deps.filter(d => d.succ === t.id && d.kind === "FS").map(d => taskOf(d.pred))
+                                  .filter(q => q && !isDone(q) && !bars.get(q.id).finished) : [];
+    return `<div class="brrow"><label>${tick ? `<input type="checkbox" data-br="${esc(t.id)}"${x ? " checked" : ""}>` : ""}
+        <span><span class="key">${esc(num(t))}</span> ${esc(t.title)}</span></label>
+      <span class="brd">${esc(span(bars.get(t.id)))}${x || !tick ? ` → <b>${esc(x?.left ? fmtDate(b.finish) : span(b))}</b>` : " stays"}</span>
+      ${x?.left ? `<p class="brn">Under way since ${esc(fmtDate(t.actual_start))}${t.pct != null ? `, ${esc(Math.round(t.pct))}% done` : ""}.
+        <label for="brl-${esc(t.id)}" style="display:inline">Working days left:</label>
+        <input type="number" id="brl-${esc(t.id)}" data-brl="${esc(t.id)}" min="0" step="any" value="${esc(x.left)}"></p>` : ""}
+      ${early.length ? `<p class="brn">Started before ${esc(names(early))} finished, so what is left is planned from today, not after ${early.length === 1 ? "it" : "them"}.</p>` : ""}</div>`;
+  };
+  const cap = CFG.show.historyPage, more = n => n > cap ? `<p class="hint">and ${n - cap} more</p>` : "";
+  el("brList").innerHTML = p.rows.slice(0, cap).map(t => row(t, true)).join("") + more(p.rows.length)
+    + (p.follow.length ? `<h3>These follow, by their links</h3>` + p.follow.slice(0, cap).map(t => row(t, false)).join("") + more(p.follow.length) : "")
+    + (p.repeats.length ? `<p class="hint" style="margin-top:10px">Left alone: ${esc(names(p.repeats))}. A repeating task keeps its own rhythm.</p>` : "");
+  const n = p.set.size;
+  el("brSum").innerHTML = (+p.from === +p.to ? `The plan still finishes ${esc(fmtDate(p.to))}.`
+      : `The plan finishes <b>${esc(fmtDate(p.to))}</b> instead of ${esc(fmtDate(p.from))}.`)
+    + (p.overdue.length ? ` <b class="late">${p.overdue.length === 1 ? "1 task ends" : `${p.overdue.length} tasks end`} after the date due: ${esc(names(p.overdue))}.</b>` : "")
+    + (S.baseline ? "" : ` <span class="hint">There is no baseline: save one first (Gantt → Show) to see later how far things slipped.</span>`);
+  el("brOk").textContent = n === 1 ? "Move 1 task" : `Move ${n} tasks`;
+  el("brOk").disabled = !n;
+}
+el("brList").addEventListener("change", e => {
+  const {br, brl} = e.target.dataset;
+  if (br) e.target.checked ? bring.skip.delete(br) : bring.skip.add(br);
+  else if (brl) +e.target.value > 0 ? bring.left.set(brl, days2(e.target.value)) : bring.left.delete(brl);
+  setTimeout(() => {                    // once the press that ended the change is over, as in the task panel
+    const a = document.activeElement, at = a?.dataset.br ? `[data-br="${CSS.escape(a.dataset.br)}"]` : a?.id ? `#${CSS.escape(a.id)}` : null;
+    if (!el("dbring").open) return;
+    paintBring();
+    if (at) el("dbring").querySelector(at)?.focus();
+  }, 0);
+});
+// Enter in a days-left box takes the number; it would otherwise press Cancel
+el("brList").addEventListener("keydown", e => { if (e.key === "Enter" && e.target.dataset.brl){ e.preventDefault(); e.target.blur(); } });
+el("brOk").onclick = () => {
+  const p = bringPlan(bring.skip, bring.left), n = p.set.size;
+  el("dbring").close();
+  if (!n) return;
+  commit("Bring unfinished work up to today", () => {
+    for (const [id, x] of p.set){
+      const t = taskOf(id);
+      if (x.start){ EDITS.not_before(t, p.day); continue; }
+      EDITS.duration(t, x.duration);
+      if (x.work < x.duration || t.work_days != null) t.work_days = x.work < x.duration ? x.work : null;
+    }
+  });
+  render(); drawer();
+  note(`Brought ${n} task${n === 1 ? "" : "s"} up to today${p.follow.length ? `, and ${p.follow.length} more follow${p.follow.length === 1 ? "s" : ""}` : ""}. `
+     + `The plan now finishes ${fmtDate(p.to)}.`, {undo:true});
+};
 
 /* ------------------------------------------------------------------ *
  * Reminders: one per task, at a time on its day, or a set time before.
@@ -7096,7 +7259,7 @@ function captureTemplate(root){
   const at = leaves.map(t => { const b = bars.get(t.id); return b && !b.unscheduled ? Math.floor(b.es) : null; });   // its day
   const known = at.filter(o => o != null), base = known.length ? Math.min(...known) : 0;
   const items = leaves.map((t, i) => ({id: ids.get(t.id), title: t.title, role: peopleOf(t).map(p => p.name).join(", "),
-    offset: at[i] == null ? 0 : at[i] - base, dur: t.duration, pts: t.points ?? null, when: t.when || null,
+    offset: at[i] == null ? 0 : at[i] - base, dur: workDays(t), pts: t.points ?? null, when: t.when || null,
     importance: t.importance || null, ms: t.duration === 0,
     deps: S.deps.filter(d => d.succ === t.id && inSet.has(d.pred)).map(d => ({on: ids.get(d.pred), kind: d.kind, lag: d.lag || 0}))}));
   const tp = {id: newId(), name: root.title, desc: `Captured from ${root.key} on ${fmtDate(todayDate())}.`, items};
@@ -7689,7 +7852,7 @@ function grab(node, t, mode){
                              : final.actual_start ? `Move ${t.key} to ${final.actual_start}`
                              : final.not_before ? `Move ${t.key} to ${final.not_before}`
                              : `Move ${t.key} back to where its links put it`,
-             () => Object.assign(t, final));
+             () => { if (mode === "size") restretch(t, final.duration); Object.assign(t, final); });
       render(); drawer();
       push(t);
     };
@@ -7752,7 +7915,7 @@ const hfmt = v => v === null || v === undefined || v === ""
   ? "—" : esc(typeof v === "object" ? JSON.stringify(v) : v);
 // Bookkeeping says nothing to a person: `pos` moves whenever a sibling is
 // re-ordered, `status_since` with every status change.
-const QUIET_FIELDS = new Set(["pos", "cpos", "spos", "status_since"]);
+const QUIET_FIELDS = new Set(["pos", "cpos", "spos", "status_since", "work_days"]);
 const FIELD_WORDS = {actual_start:"started", actual_finish:"finished", pct:"% done", not_before:"not before", loe:"effort"};
 // A create or delete has no field, from or to -- it used to print as
 // ": — → —". Say what happened instead.
@@ -7951,7 +8114,8 @@ function drawer(){
         ? `<p class="hint" style="margin:2px 0 0">The shares add up to ${shSum}%, so each counts as its part of that.</p>` : ""}</div></div>
       <datalist id="dlPeople">${allPeople().map(n => `<option value="${esc(n)}">`).join("")}</datalist>
       ${!isSum && S.sprints.length ? `<div class="fld"><label>Sprint</label><select id="fSp">${sprOpts}</select></div>` : ""}
-      <div class="fld"><label>Duration</label><input id="fDu" type="number" min="0" step="any" value="${esc(t.duration)}" ${isSum?"disabled":""}
+      <div class="fld"><label${t.work_days != null ? ` title="From the day it started to the day it now ends. ${esc(t.work_days)} of those days are work: the rest is time it was left waiting"` : ""}>Duration${
+        t.work_days != null ? ` <small>(${esc(t.work_days)} of work)</small>` : ""}</label><input id="fDu" type="number" min="0" step="any" value="${esc(t.duration)}" ${isSum?"disabled":""}
         title="Working days. A part of a day is fine: 0.5, or 0.25"></div>
       <div class="fld"><label>Points</label><input id="fPt" type="number" min="0" step="1" placeholder="none" value="${esc(t.points)}" ${isSum?"disabled":""}
         title="About an hour of work each, in whole numbers"></div>
@@ -8341,6 +8505,9 @@ const HELP = [
     <li>A task starts when what it <b>waits for</b> is done, not before its <b>Not before</b> date, and after a
       <b>key date</b> it starts after. A <b>due date</b> or a key date it is due by never moves it: missing it shows as
       negative float and a problem in the Health check.</li>
+    <li>When dates have gone by with the work not done, open the <b>Health check</b> and choose <b>Bring unfinished
+      tasks up to today…</b>. Late starts move to today, and work under way carries on from today for the days it has
+      left. It lists every new date before anything moves, and <b>Undo</b> takes it back in one step.</li>
     <li>With nothing to start it, a task is a <b>suggestion</b> from today (drawn dashed); with nothing at either end
       it has <b>no dates yet</b>. Drag it, link it, or give it a date or a sprint to pin it.</li>
     <li>Moving a card into a column ticked Started fills in when it started; into Done, when it finished.</li>
@@ -9953,6 +10120,7 @@ const TASK_RULES = {
   due_key:       [opt(isStr), "must be a key date"],
   importance:    [opt(v => ["low", "medium", "high", "critical"].includes(v)), "must be low, medium, high or critical"],
   risk:          [opt(v => ["low", "medium", "high"].includes(v)), "must be low, medium or high"],
+  work_days:     [opt(v => isNum(v) && v >= 0), "must be a number of days"],
   due_date:      [opt(isDay), "must be a date"],
   popup:         [opt(v => typeof v === "boolean"), "must be yes or no"],
   rush:          [opt(v => typeof v === "boolean"), "must be yes or no"],
