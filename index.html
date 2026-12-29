@@ -456,6 +456,10 @@ table.cfg input[type=color]{width:34px;height:24px;padding:1px 2px;cursor:pointe
 .qadd .qin{flex:1;min-width:0;padding:6px 9px;border:1px solid var(--focus);border-radius:var(--r-md);background:var(--paper)}
 .qadd .qok{border:0;background:var(--accent);color:var(--on-accent);border-radius:var(--r-md);padding:0 12px;cursor:pointer}
 .qadd .qx{border:0;background:none;color:var(--muted);cursor:pointer;padding:0 4px}
+.qadd .qin{scroll-margin-bottom:calc(var(--fs)*4)}         /* so the line under it is on screen too */
+.qadd textarea.qin{resize:vertical;line-height:1.45}
+.qadd .qsay{margin:5px 2px 0;color:var(--muted);font-size:calc(var(--fs)*.88)}
+.qadd .qsay.warn{color:var(--warn-ink);background:none;padding:0;border:0}
 @media (pointer:coarse){ .qadd .qin{padding:9px 10px} .qadd .qbtn{padding:10px 6px} }
 .co{background:var(--over-soft);color:var(--over);border-radius:var(--r-pill);padding:0 7px;font-size:calc(var(--fs)*.85)}
 /* above the columns: which sprint, and this week's load per person */
@@ -638,6 +642,19 @@ table.cfg input[type=color]{width:34px;height:24px;padding:1px 2px;cursor:pointe
 #priobar{display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap;padding:12px 12px 0;flex:none}
 .prday{font-size:calc(var(--fs)*1.05)}
 #prio{display:flex;gap:10px;padding:12px;align-items:flex-start;flex:1 0 auto}
+/* work on nobody's day yet, above the lists */
+#priotri{margin:12px 12px 0;background:var(--panel);border:1px solid var(--rule);border-radius:var(--r-lg);flex:none}
+#priotri[hidden]{display:none}
+#priotri>summary{padding:8px 12px;cursor:pointer}
+.trl{padding:0 12px 10px}
+.trr{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;padding:6px 0;border-top:1px solid var(--rule-soft)}
+.trr .trt{flex:1 1 calc(var(--fs)*15);min-width:0;border:0;background:none;color:var(--ink);text-align:left;padding:4px 0;cursor:pointer}
+.trr .trt .key{color:var(--key)}
+.trr select{padding:4px 8px;border:1px solid var(--rule);border-radius:var(--r-md);background:var(--paper);color:var(--ink)}
+.trr .trp{display:flex;align-items:center;gap:4px;color:var(--muted)}
+.trr .trp button{min-width:30px;padding:4px 7px;border:1px solid var(--rule);background:var(--paper);border-radius:var(--r-sm);color:var(--ink);cursor:pointer}
+.trr .trp button:hover{background:var(--panel)}
+@media (pointer:coarse){ #priotri>summary{padding:12px} .trr select,.trr .trp button{min-height:40px} .trr .trp button{min-width:42px} }
 .prc{flex:1 1 0;min-width:calc(var(--fs)*19);max-width:calc(var(--fs)*30);background:var(--panel);
   border:1px solid var(--rule);border-radius:var(--r-lg);padding:10px}
 .prh{display:flex;align-items:center;gap:8px}
@@ -1733,6 +1750,7 @@ dialog h2+.hint{margin-top:-6px}
 
 <div id="priowrap" hidden>
   <div id="priobar"></div>
+  <details id="priotri" hidden><summary></summary><div class="trl"></div></details>
   <div id="prio"></div>
 </div>
 
@@ -2168,6 +2186,7 @@ const CFG = {
 
   // how much of a long list to show before it stops being useful
   show: {historyRows:12, cardChips:3, badDatesInError:3, prioNext:5,    // prioNext: Priorities' Next up, per person
+         triage:12, triagePts:[1, 2, 3, 5, 8], // Priorities' tasks on nobody's day: rows, and the points to tap
          mergePreview:30,                      // lines a heading in the merge preview, then "and N more"
          historyPage:100, historyLines:12},    // History: entries a page, and lines an entry before "and N more"
 
@@ -4939,6 +4958,89 @@ function staleBy(t){
  *   - its column goes through setStatus(), so a later column stamps it
  *     started, and a done one finished (invariant 10c).
  * ------------------------------------------------------------------ */
+/* The end of a line can say more than the title, in any order:
+     Order O-rings @vance 2p fri !high
+   @ who (any part of a name that fits one person), points, the day it is due,
+   and ! importance. Only the end is read, a word at a time from the last, and
+   the first word that is none of these stops it -- so "2p fluid model" and
+   "Call Fri" with a full stop stay titles. What it understood shows under the
+   box before Enter. A name it can't place stays in the title, and it says so. */
+const squash = s => s.toLowerCase().normalize("NFD").replace(/[^\p{L}\p{N}]/gu, "");
+function whoIs(q){
+  q = squash(q);
+  const names = allPeople(), full = names.filter(n => squash(n) === q);
+  return !q ? [] : full.length ? full : names.filter(n => squash(n).startsWith(q) || n.split(/\s+/).some(w => squash(w).startsWith(q)));
+}
+const DAY_WORDS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+const MONTH_WORDS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+const wordAt = (list, w, min = 3) => w.length < min ? -1 : list.findIndex(x => x.startsWith(w) || (w === "sept" && x === "september"));
+// "fri", "today", "tomorrow", "2027-01-15", "jan 15", "15 jan": the ISO day it means, the next one to come; or null
+function dayFrom(text){
+  const s = text.toLowerCase().replace(/,$/, ""), today = todayDate();
+  if (s === "today") return iso(today);
+  if (s === "tomorrow" || s === "tmr") return iso(addD(today, 1));
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return isDay(s) ? s : null;
+  const w = /^[a-z]+$/.test(s) ? wordAt(DAY_WORDS, s) : -1;
+  if (w >= 0) return iso(addD(today, (w - today.getUTCDay() + 7) % 7));
+  const m = /^([a-z]+) (\d{1,2})$/.exec(s) || /^(\d{1,2}) ([a-z]+)$/.exec(s); if (!m) return null;
+  const mon = wordAt(MONTH_WORDS, /\d/.test(m[1]) ? m[2] : m[1]), n = +(/\d/.test(m[1]) ? m[1] : m[2]);
+  if (mon < 0) return null;
+  for (const y of [today.getUTCFullYear(), today.getUTCFullYear() + 1]){
+    const d = new Date(Date.UTC(y, mon, n));
+    if (d.getUTCMonth() === mon && d >= today) return iso(d);
+  }
+  return null;
+}
+function readLine(line){
+  const w = line.trim().split(/\s+/), got = {title: "", who: [], points: null, due: null, importance: null, lost: null};
+  const tail = n => w.slice(-n).join(" "), room = n => w.length > n;        // a title always keeps a word
+  for (;;){
+    const last = w[w.length - 1] || "";
+    let n = 0;
+    const p = /^(\d{1,2})p(?:ts?)?$/i.exec(last) || (room(2) && /^(\d{1,2}) pts?$/i.exec(tail(2)));
+    if (p && got.points === null && room(1)){ got.points = +p[1]; n = p[0].split(" ").length; }
+    else if (/^![a-z]+$/i.test(last) && got.importance === null && room(1)){
+      const v = IMPORTANCE.find(k => k.startsWith(last.slice(1).toLowerCase()));
+      if (v){ got.importance = v; n = 1; }
+    }
+    if (!n && got.due === null) for (const k of [2, 1]) if (room(k)){
+      const d = dayFrom(tail(k));
+      if (d && !/^next$/i.test(w[w.length - k - 1])){                       // "next Fri" is two different days to two people
+        got.due = d; n = k;
+        if (/^(by|due)$/i.test(w[w.length - k - 1]) && room(k + 1)) n++;
+        break;
+      }
+    }
+    if (!n) for (let k = 1; k <= 4 && room(k); k++){                        // a name may be several words: "@R. Vance"
+      const s = tail(k); if (s[0] !== "@" || !squash(s)) continue;
+      const m = whoIs(s.slice(1));
+      if (m.length === 1 && (k === 1 || squash(m[0]) === squash(s))){ got.who.unshift(m[0]); n = k; }
+      else if (k === 1) got.lost = m.length ? `${s} could be ${m.slice(0, 3).join(" or ")}, so it stays in the title.` : `Nobody here is called ${s.slice(1)}, so it stays in the title.`;
+      break;
+    }
+    if (!n) break;
+    w.length -= n;
+  }
+  got.title = w.join(" ").slice(0, 200);
+  return got;
+}
+// a pasted list: a task a line, without its bullets, numbers or empty tick boxes
+const linesOf = text => text.split(/\r?\n/).map(s => s.replace(/\t/g, " ").replace(/^\s*(?:(?:[-*•–]|\d+[.)])\s+)?(?:\[ ?\]\s+|[☐□]\s*)?/, "").trim()).filter(Boolean);
+const QUICK_HINT = "The end can say who, points, due and importance: @name 2p fri !high";
+// what it made of the text, for under the box: [text, whether it is a warning]
+function quickSays(text){
+  const all = linesOf(text).map(readLine), lost = all.find(g => g.lost)?.lost;
+  if (all.length > 1){
+    const n = f => all.filter(f).length;
+    const bits = [[n(g => g.who.length), "with a person"], [n(g => g.points !== null), "with points"], [n(g => g.due), "with a due date"], [n(g => g.importance), "with importance"]];
+    return [`${all.length} tasks` + bits.filter(b => b[0]).map(([k, l]) => ` · ${k} ${l}`).join("") + `. ${lost || QUICK_HINT}`, !!lost];
+  }
+  const g = all[0]; if (!g) return [QUICK_HINT, false];
+  const bits = [g.who.join(" & "), g.points !== null && `${g.points} pt${g.points === 1 ? "" : "s"}`,
+                g.due && `due ${DOW[(D(g.due).getUTCDay() + 6) % 7]} ${fmtDate(g.due)}`, g.importance && `${IMP_NAME[g.importance]} importance`].filter(Boolean);
+  return [[bits.join(" · "), lost].filter(Boolean).join(". ") || QUICK_HINT, !!lost];
+}
+
 // which box is open ("col:<status>" or "spr:<sprint id>"), what is typed in
 // it, and whether the next render focuses it
 let quickSlot = null, quickText = "", quickFocus = false;
@@ -4950,19 +5052,34 @@ function quickParent(peers){
 }
 
 /* opts: {status, sprint, peers, where} -- the column it lands in, its
-   sprint, the tasks it lands beside, and a name for the journal entry */
-function quickAdd(title, opts){
+   sprint, the tasks it lands beside, and a name for the journal entry.
+   Several lines are several tasks, in one entry. What a line says about a
+   task (readLine) goes over what the column or the filter gave it. */
+function quickAdd(text, opts){
   const status = opts.status || S.statuses[0];
   const who = filt.who && filt.who !== NOBODY ? filt.who : null;
-  const t = {id:newId(), key:nextKey(), title, parent_id:quickParent(opts.peers || []), status:S.statuses[0],
+  const parent = quickParent(opts.peers || []), made = [];
+  for (const g of linesOf(text).map(readLine))
+    made.push([{id:newId(), key:nextKey(made.map(m => m[0])), title:g.title, parent_id:parent, status:S.statuses[0],
              status_since:new Date().toISOString(), assignee:who, duration:1, points:null, pct:null,
              not_before:iso(todayDate()), actual_start:null, actual_finish:null, repeat:null,
-             sprint:opts.sprint ?? null, custom:{}};
-  commit(`Add ${t.key} to ${opts.where || status}`, () => { S.tasks.push(t); setStatus(t, status); opts.apply?.(t); });
+             sprint:opts.sprint ?? null, custom:{}}, g]);
+  if (!made.length) return;
+  const n = made.length, t = made[0][0], what = n === 1 ? t.key : `${n} tasks`;
+  commit(`Add ${what} to ${opts.where || status}`, () => {
+    for (const [t, g] of made){
+      S.tasks.push(t); setStatus(t, status); opts.apply?.(t);
+      if (g.who.length) setPeople(t, g.who.map(name => ({name, pct: 100 / g.who.length})));
+      if (g.points !== null) EDITS.points(t, g.points);
+      if (g.due) EDITS.due_date(t, g.due);
+      if (g.importance) EDITS.importance(t, g.importance);
+    }
+  });
   render();
-  const f = filterSets();
-  if (f && !f.self.has(t.id)) note(`Added ${t.key}; the filter hides it.`, {undo:true});
-  else if (!boardTasks().some(x => x.id === t.id)) note(`Added ${t.key}; Settings → Hide levels keeps it out of view here.`, {undo:true});
+  const f = filterSets(), seen = new Set(boardTasks().map(x => x.id)), them = n === 1 ? "it" : "some of them";
+  if (f && made.some(([t]) => !f.self.has(t.id))) note(`Added ${what}; the filter hides ${them}.`, {undo:true});
+  else if (made.some(([t]) => !seen.has(t.id))) note(`Added ${what}; Settings → Hide levels keeps ${them} out of view here.`, {undo:true});
+  else if (n > 1) note(`Added ${what}.`, {undo:true});
 }
 
 function quickBox(slot, opts){
@@ -4974,15 +5091,30 @@ function quickBox(slot, opts){
     return box;
   }
   const p = quickParent(opts.peers || []), pt = p != null ? taskOf(p) : null;
-  box.innerHTML = `<div class="qrow"><input class="qin" enterkeyhint="done" maxlength="200" autocomplete="off"
-      placeholder="${esc(pt ? `New task in ${pt.title}` : "New task")} — Enter adds it">
-    <button type="button" class="qok">Add</button><button type="button" class="qx" title="Close (Esc)">✕</button></div>`;
-  const inp = box.querySelector(".qin");
-  inp.value = quickText;
+  // a pasted list gets a box that shows its lines, to look over before they are added
+  const list = quickText.includes("\n");
+  box.innerHTML = `<div class="qrow">${list ? `<textarea class="qin" rows="${Math.min(10, quickText.split("\n").length + 1)}" aria-label="New tasks, one a line"></textarea>`
+      : `<input class="qin" enterkeyhint="done" maxlength="240" autocomplete="off"
+      placeholder="${esc(pt ? `New task in ${pt.title}` : "New task")} — Enter adds it">`}
+    <button type="button" class="qok">Add</button><button type="button" class="qx" title="Close (Esc)">✕</button></div>
+    <p class="qsay" aria-live="polite"></p>`;
+  const inp = box.querySelector(".qin"), say = box.querySelector(".qsay");
+  const tell = () => { const [m, warn] = quickSays(inp.value), n = linesOf(inp.value).length;
+    say.textContent = m; say.classList.toggle("warn", warn); box.querySelector(".qok").textContent = n > 1 ? `Add ${n}` : "Add"; };
+  inp.value = quickText; tell();
   const go = () => { const v = inp.value.trim(); if (!v) return inp.focus(); quickText = ""; quickFocus = true; quickAdd(v, opts); };
-  inp.addEventListener("input", () => { quickText = inp.value; });
+  inp.addEventListener("input", () => { quickText = inp.value; tell(); });
+  // a one-line box runs pasted lines together, so they were one task with all their names
+  if (!list) inp.addEventListener("paste", e => {
+    const text = e.clipboardData?.getData("text/plain") || "";
+    if (linesOf(text).length < 2) return;
+    e.preventDefault();
+    quickText = inp.value.slice(0, inp.selectionStart) + text.trim() + "\n" + inp.value.slice(inp.selectionEnd);
+    const b = quickBox(slot, opts); box.replaceWith(b); b.querySelector(".qin").focus();
+    b.scrollIntoView({block: "nearest"});
+  });
   inp.addEventListener("keydown", e => {
-    if (e.key === "Enter"){ e.preventDefault(); go(); }
+    if (e.key === "Enter" && (!list || e.ctrlKey || e.metaKey)){ e.preventDefault(); go(); }
     else if (e.key === "Escape"){ e.preventDefault(); e.stopPropagation(); close(); }
   });
   // Clicked away with nothing typed: fold it back up. Not when a re-render
@@ -5029,7 +5161,7 @@ function card(t){
     `<div class="ckey">${esc(num(t))}${b && b.critical ? '<span class="cc" title="on the critical path">critical</span>' : ""}${
        ov ? `<span class="co" title="${esc(overTip(t, ov))}">overloaded</span>` : ""}${
        due === "late" ? `<span class="clate" title="Planned to finish ${fmtDate(b.finish)}">late</span>`
-       : due === "soon" ? `<span class="csoon" title="Planned to finish ${fmtDate(b.finish)}">due ${esc(shortDay(b.finish))}</span>` : ""}${
+       : due === "soon" ? `<span class="csoon" title="Planned to finish ${fmtDate(b.finish)}${t.due_date ? `, due ${fmtDate(t.due_date)}` : ""}">due ${esc(shortDay(t.due_date ? D(t.due_date) : b.finish))}</span>` : ""}${
        SCORES.has(t.id) && shows("score") ? `<span class="csc" title="${esc(scoreTip(SCORES.get(t.id)))}">${SCORES.get(t.id).total}</span>` : ""}</div>
      ${up ? `<div class="cup" title="${esc(`In ${num(up)} ${up.title}`)}">${esc(up.title)}</div>` : ""}
      <div class="ctitle">${esc(t.title)}${t.repeat ? ` <span class="crep" title="Repeats ${esc(repeatName(t.repeat))}">↻</span>` : ""}</div>
@@ -6414,6 +6546,57 @@ function dayLists(P, day){
   });
 }
 
+/* Open work the day planner can put on nobody's day: it needs somebody, and
+   points to plan (invariant 12: it is never given any by default), and dates.
+   A task just typed in has none of these, so it reached no list and nothing
+   said so. Points of 0 (no work) and milestones are left out: they are done
+   when they are done. Not in the Health check: a backlog without points is
+   no fault in the plan. */
+function notPlanned(){
+  const parents = parentSet(), at = t => SCORES.get(t.id)?.total ?? 0;
+  return S.tasks.filter(t => !parents.has(t.id) && !isDone(t) && t.points !== 0 && t.duration !== 0 && bars.has(t.id)
+      && (!peopleOf(t).length || t.points == null || bars.get(t.id).unscheduled)
+      && (!filt.who || filt.who === NOBODY || !peopleOf(t).length || peopleOf(t).some(p => p.name === filt.who)))
+    .sort((a, b) => at(b) - at(a));
+}
+let triOpen = (() => { try { return localStorage.getItem("pm.priotri") === "1"; } catch { return false; } })();
+function paintNotPlanned(show){
+  const box = el("priotri"), list = show ? notPlanned() : [], n = list.length, cap = CFG.show.triage;
+  box.hidden = !n; if (!n) return;
+  box.open = triOpen;
+  box.firstElementChild.innerHTML = `<b>${n} task${n === 1 ? " is" : "s are"} on nobody's day</b> <span class="hint" style="margin:0">for want of a person, points or a date</span>`;
+  const people = allPeople();
+  box.lastElementChild.innerHTML = !triOpen ? "" : list.slice(0, cap).map(t => `<div class="trr" data-id="${esc(t.id)}">
+      <button type="button" class="trt" title="Open it"><span class="key">${esc(num(t))}</span> ${esc(t.title)}</button>
+      ${peopleOf(t).length ? `<span>${avatars(t)} ${esc(whoShort(t))}</span>` : `<select data-tri="who" aria-label="Who does ${esc(num(t))}"><option value="">Who?</option>${
+        people.map(p => `<option>${esc(p)}</option>`).join("")}</select>`}
+      ${t.points == null ? `<span class="trp" role="group" aria-label="Points for ${esc(num(t))}">pts ${CFG.show.triagePts.map(k =>
+        `<button type="button" data-tri="pts" data-v="${k}" title="About ${k} hour${k === 1 ? "" : "s"} of work">${k}</button>`).join("")}</span>` : `<span class="trp">${esc(fmtPts(t.points))} pts</span>`}
+      ${bars.get(t.id).unscheduled ? `<span class="trp"><button type="button" data-tri="day">Start today</button></span>` : ""}</div>`).join("")
+    + (n > cap ? `<p class="hint" style="margin:8px 0 0">The ${cap} with the highest score. ${n - cap} more come up as these are done.</p>` : "");
+}
+el("priotri").addEventListener("toggle", () => {
+  if (el("priotri").open === triOpen || el("priotri").hidden) return;
+  triOpen = el("priotri").open;
+  try { localStorage.setItem("pm.priotri", triOpen ? "1" : ""); } catch { /* storage blocked */ }
+  paintNotPlanned(true);
+});
+function triage(e){
+  const n = e.target.closest("[data-tri],.trt"), t = n && taskOf(n.closest(".trr").dataset.id); if (!t) return;
+  const k = n.dataset.tri;
+  if ((k === "who") !== (e.type === "change")) return;
+  if (!k){ sel = t.id; render(); drawer(); return; }
+  if (k === "who") commit(`People on ${t.key}`, () => EDITS.who(t, n.value));
+  else if (k === "pts") commit(`Points on ${t.key}`, () => EDITS.points(t, n.dataset.v));
+  else commit(`Start ${t.key} today`, () => EDITS.not_before(t, iso(todayDate())));
+  render(); drawer();
+  // on with the same row while it still wants something, else the first
+  const row = el("priotri").querySelector(`.trr[data-id="${CSS.escape(t.id)}"]`) || el("priotri").querySelector(".trr");
+  row?.querySelector("[data-tri]")?.focus({preventScroll:true});
+}
+el("priotri").addEventListener("click", triage);
+el("priotri").addEventListener("change", triage);
+
 function renderPrioView(){
   el("pname").textContent = S.name || "Untitled project";
   document.title = S.name || "Schedule";
@@ -6423,6 +6606,7 @@ function renderPrioView(){
   const P = plan(), today = P.today;
   if (prioDay && D(prioDay) < today) prioDay = null;
   const day = prioDay ? D(prioDay) : today;
+  paintNotPlanned(S.tasks.length > 0 && +day === +today);
 
   el("priobar").innerHTML = `<div class="grp" role="group" aria-label="Which day">
       <button type="button" id="prPrev" title="The day before"${+day === +today ? " disabled" : ""}>◀</button>
@@ -8525,7 +8709,9 @@ const HELP = [
       saves a <b>baseline</b> to measure slippage against.</li></ul>`},
   {id: "board", title: "The Board", views: ["board"], html: `
     <ul><li><b>Drag a card</b> to another column to change its status, or up and down to order it. <b>+ Add task</b> at the
-      foot of a column adds one there.</li>
+      foot of a column adds one there. End the line with who, points, the day it is due and importance, in any order,
+      and it sets them: <code>Order O-rings @vance 2p fri !high</code>. The line under the box says what it
+      understood; a full stop at the end keeps a line as it is. Paste a list and each line becomes a task.</li>
     <li><b>Group by</b> makes the columns people, weeks, or a pick-list field instead; dragging between them changes
       that. <b>Card</b> chooses what a card shows.</li>
     <li>Settings → Columns sets each column's colour, a <b>WIP limit</b>, and after how many days a card is flagged
@@ -8550,6 +8736,8 @@ const HELP = [
       soon it must start, how pressing it is (its own importance and urgency, or the work waiting on it), whether it
       has started, its <b>risk</b>, and how much of the work left waits on it; hover it for its parts. Importance and
       Risk are set on each task.</li>
+    <li>Work with nobody on it, no points or no dates can't be put on anyone's day. Priorities counts it above the
+      lists; open that line to give each task a person and points with a tap.</li>
     <li>A task's <b>When</b> (Day or Night) keeps it to that part of the day.</li>
     <li><b>Present</b>, on Priorities, shows today's lists big and full screen, with a ✓ to mark each done: for a
       tablet on the wall. It moves on by itself as the day does; <kbd>Esc</kbd> or Close ends it.</li></ul>`},
